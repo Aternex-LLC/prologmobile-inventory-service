@@ -1,0 +1,13 @@
+FILE tests/Inventory.Tests/DrainPageSource.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed DrainPageSource : IRecordPageSource
+FIELD private readonly TaskCompletionSource<PageResult> _second = new(TaskCreationOptions.RunContinuationsAsynchronously)
+FIELD private readonly TaskCompletionSource<PageResult> _third = new(TaskCreationOptions.RunContinuationsAsynchronously)
+PROP public bool ThirdCompleted => _third.Task.IsCompleted
+METHOD public Task<PageResult> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken)
+  IF page == 1 RETURN Task.FromResult<PageResult>(new PageLoaded(Sample.Page(1, 1, 3, 3, Sample.Valid(1))))
+  RETURN page == 2 ? _second.Task : _third.Task
+METHOD public void FailSecond()
+  DO _second.SetResult(new CollectFailed(Problem.UpstreamUnreachable, 2, 0, 0))
+METHOD public void CompleteThird()
+  DO _third.SetResult(new PageLoaded(Sample.Page(3, 1, 3, 3, Sample.Valid(3))))

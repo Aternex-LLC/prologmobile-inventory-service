@@ -1,0 +1,49 @@
+FILE tests/Inventory.Tests/Sample.cs
+USING System.Globalization
+NAMESPACE Inventory.Tests
+CLASS public static Sample
+FIELD public static readonly DateTimeOffset Moment = new(2026, 10, 15, 12, 30, 0, TimeSpan.Zero)
+METHOD public static SourceRecord Valid(int id)
+  RETURN new SourceRecord(id, $"Item {id}", "Tools", 2.5m, 4, Moment.AddHours(id).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))
+METHOD public static InventoryItem Item(int id)
+  RETURN new InventoryItem(id, $"ITEM {id}", "TOOLS", 2.5m, 4, Moment.AddHours(id))
+METHOD public static InventoryItem Item(int id, string category, decimal price, int quantity)
+  RETURN new InventoryItem(id, $"ITEM {id}", category, price, quantity, Moment.AddHours(id))
+METHOD public static IReadOnlyList<SourceRecord> ValidRecords(int count)
+  RETURN Enumerable.Range(1, count).Select(Valid).ToList()
+METHOD public static RecordPage Page(int page, int pageSize, int totalPages, int totalRecords, params SourceRecord[] records)
+  RETURN new RecordPage(page, pageSize, totalPages, totalRecords, records)
+METHOD public static FakePageSource Upstream(IReadOnlyList<SourceRecord> records)
+  RETURN new FakePageSource((page, size) =>
+    GUARD page AT LEAST 1
+    GUARD size IN PageRules.MinPageSize..PageRules.MaxPageSize
+    LET offset = Offset(page, size)
+    RETURN new PageLoaded(new RecordPage(page, size, PageRules.ExpectedPages(records.Count, size), records.Count, records.Skip(offset).Take(size).ToList()))
+  END)
+METHOD internal static int Offset(int page, int size)
+  RETURN (int)Math.Min((long)(page - 1) * size, int.MaxValue)
+EXAMPLE Sample.ValidRecords(0).Count is 0
+THROWS ArgumentOutOfRangeException Sample.ValidRecords(-1)
+EXAMPLE Sample.Page(1, 0, 1, 0).PageSize == 0
+EXAMPLE Sample.Page(1, 1, 1, 0).PageSize == 1
+EXAMPLE Sample.Page(1, 25, 1, 0).PageSize == 25
+EXAMPLE Sample.Page(1, 26, 1, 0).PageSize == 26
+FACT Upstream_returns_empty_pages_at_and_beyond_the_offset_limit
+  LET source = Sample.Upstream(Sample.ValidRecords(5))
+  EXPECT Sample.Offset(85899346, 25) == 2147483625
+  EXPECT Sample.Offset(85899347, 25) == int.MaxValue
+  EXPECT Assert.IsType<PageLoaded>(source.Answer(85899346, 25)).Page.Records!.Count is 0
+  EXPECT Assert.IsType<PageLoaded>(source.Answer(85899347, 25)).Page.Records!.Count is 0
+  EXPECT Assert.IsType<PageLoaded>(source.Answer(171798693, 25)).Page.Records!.Count is 0
+  EXPECT Assert.IsType<PageLoaded>(source.Answer(int.MaxValue, 25)).Page.Records!.Count is 0
+FACT Upstream_returns_an_empty_page_past_the_last_page
+  LET result = Assert.IsType<PageLoaded>(Sample.Upstream(Sample.ValidRecords(1)).Answer(2, 1))
+  EXPECT result.Page.Page == 2
+  EXPECT result.Page.TotalPages == 1
+  EXPECT result.Page.Records!.Count is 0
+EXAMPLE Assert.IsType<PageLoaded>(Sample.Upstream(Sample.ValidRecords(1)).Answer(1, 1)).Page.PageSize == 1
+EXAMPLE Assert.IsType<PageLoaded>(Sample.Upstream(Sample.ValidRecords(1)).Answer(1, 25)).Page.PageSize == 25
+EXAMPLE Assert.IsType<PageLoaded>(Sample.Upstream(Sample.ValidRecords(1)).Answer(1, 1)).Page.Page == 1
+THROWS ArgumentOutOfRangeException Sample.Upstream(Sample.ValidRecords(1)).Answer(0, 1)
+THROWS ArgumentOutOfRangeException Sample.Upstream(Sample.ValidRecords(1)).Answer(1, 0)
+THROWS ArgumentOutOfRangeException Sample.Upstream(Sample.ValidRecords(1)).Answer(1, 26)

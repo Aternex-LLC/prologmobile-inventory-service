@@ -1,0 +1,14 @@
+FILE tests/Inventory.Tests/PendingBoundaryPageSource.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed PendingBoundaryPageSource : IRecordPageSource
+FIELD private readonly int _remaining
+FIELD private readonly TaskCompletionSource<PageResult> _pending = new(TaskCreationOptions.RunContinuationsAsynchronously)
+CTOR public (int remaining)
+  SET _remaining = remaining
+PROP public List<int> Requested { get; } = []
+METHOD public Task<PageResult> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken)
+  DO Requested.Add(page)
+  IF page == 1 RETURN Task.FromResult<PageResult>(new PageLoaded(Sample.Page(1, 1, 12, _remaining + 1, Sample.Valid(1))))
+  RETURN _pending.Task
+METHOD public void FailPending()
+  DO _pending.TrySetResult(new CollectFailed(Problem.UpstreamUnreachable, 2, 0, 0))
