@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Domain/IRecordPageSource.cs
+NAMESPACE Inventory.Api
+INTERFACE public IRecordPageSource
+METHOD Task<PageResult> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken)

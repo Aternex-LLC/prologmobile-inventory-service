@@ -1,0 +1,32 @@
+FILE Examples/Classes/ShippingQuoteCalculator.cs
+NAMESPACE Examples.Classes
+CLASS public sealed ShippingQuoteCalculator
+CONST public int FreeShippingThreshold = 100
+CONST public int MaxPackageWeightGrams = 30000
+FIELD private readonly decimal _baseRate
+FIELD private readonly decimal _ratePerKilogram
+FIELD private readonly decimal _expressMultiplier
+FIELD private readonly IReadOnlyDictionary<string, decimal> _regionSurcharges
+FIELD private int _quotesIssued
+CTOR public (decimal baseRate, decimal ratePerKilogram, decimal expressMultiplier, IReadOnlyDictionary<string, decimal> regionSurcharges)
+  NOTNULL regionSurcharges
+  SET _baseRate = baseRate
+  SET _ratePerKilogram = ratePerKilogram
+  SET _expressMultiplier = expressMultiplier
+  SET _regionSurcharges = regionSurcharges
+PROP public decimal BaseRate => _baseRate
+PROP public int QuotesIssued => _quotesIssued
+PROP public IReadOnlyCollection<string> SupportedRegions => _regionSurcharges.Keys.ToArray()
+METHOD public decimal Quote(int weightGrams, string region, bool express, decimal orderTotal)
+  DO ValidateRequest(weightGrams, region)
+  DO _quotesIssued++
+  IF orderTotal >= FreeShippingThreshold RETURN 0m
+  LET cost = _baseRate + CalculateWeightCost(weightGrams) + _regionSurcharges[region]
+  RETURN decimal.Round(ApplyExpress(cost, express), 2, MidpointRounding.AwayFromZero)
+METHOD private void ValidateRequest(int weightGrams, string region)
+  IF weightGrams < 1 || weightGrams > MaxPackageWeightGrams THROW new ArgumentOutOfRangeException(nameof(weightGrams))
+  IF !_regionSurcharges.ContainsKey(region) THROW new ArgumentException("Unknown region.", nameof(region))
+METHOD private decimal CalculateWeightCost(int weightGrams)
+  RETURN Math.Ceiling(weightGrams / 1000m) * _ratePerKilogram
+METHOD private decimal ApplyExpress(decimal cost, bool express)
+  RETURN express ? cost * _expressMultiplier : cost

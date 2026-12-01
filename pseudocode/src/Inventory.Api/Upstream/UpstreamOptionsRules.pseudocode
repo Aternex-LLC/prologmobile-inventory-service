@@ -1,0 +1,65 @@
+FILE src/Inventory.Api/Upstream/UpstreamOptionsRules.cs
+NAMESPACE Inventory.Api
+CLASS public static UpstreamOptionsRules
+METHOD public static bool IsUsableBaseUrl(UpstreamOptions options)
+  GUARD options NOT NULL
+  RETURN options.BaseUrl is null || IsSafeBase(options.BaseUrl)
+METHOD private static bool IsSafeBase(Uri url)
+  RETURN url.IsAbsoluteUri && IsSecureScheme(url) && HasOnlyPath(url)
+METHOD private static bool IsSecureScheme(Uri url)
+  RETURN url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)
+METHOD private static bool HasOnlyPath(Uri url)
+  RETURN url.AbsolutePath.EndsWith('/') && url.Query.Length == 0 && url.Fragment.Length == 0 && url.UserInfo.Length == 0
+METHOD public static bool IsUsableHeader(UpstreamOptions options)
+  GUARD options NOT NULL
+  RETURN options.ApiKey is null || (IsUsableKey(options.ApiKey) && CanSend(options.ApiKeyHeader, options.ApiKey))
+METHOD private static bool IsUsableKey(string key)
+  RETURN !string.IsNullOrWhiteSpace(key) && key.All(c => c >= ' ' && c <= '~')
+METHOD private static bool CanSend(string name, string key)
+  TRY
+    USING probe = new HttpRequestMessage()
+    DO probe.Headers.Add(name, key)
+    RETURN true
+  CATCH ArgumentException
+    RETURN false
+  CATCH FormatException
+    RETURN false
+  CATCH InvalidOperationException
+    RETURN false
+  END
+METHOD public static bool HasCoherentTimeouts(UpstreamOptions options)
+  GUARD options NOT NULL
+  RETURN options.AttemptTimeoutMs < options.TotalTimeoutMs
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/v1/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/v1") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("relative/", UriKind.Relative) }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions()) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k" }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "café" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "a\tb" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = " !~" }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions()) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "X Api Key" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "Content-Type" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "a\nb" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "abc", ApiKeyHeader = "Max-Forwards" }) == false
+THROWS ArgumentNullException UpstreamOptionsRules.IsUsableHeader(null!)
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("file:///srv/") }) == false
+THROWS ArgumentNullException UpstreamOptionsRules.IsUsableBaseUrl(null!)
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("http://127.0.0.1:5191/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("http://localhost:5191/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("http://api.example.test/") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://user:secret@api.example.test/") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/?key=1") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/#top") }) == false
+EXAMPLE UpstreamOptionsRules.HasCoherentTimeouts(new UpstreamOptions()) == true
+EXAMPLE UpstreamOptionsRules.HasCoherentTimeouts(new UpstreamOptions { AttemptTimeoutMs = 30000, TotalTimeoutMs = 30000 }) == false
+EXAMPLE UpstreamOptionsRules.HasCoherentTimeouts(new UpstreamOptions { AttemptTimeoutMs = 30001, TotalTimeoutMs = 30000 }) == false
+THROWS ArgumentNullException UpstreamOptionsRules.HasCoherentTimeouts(null!)
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "   " }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "Content-Length" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://api.example.test/"), ApiKey = "k" }) == false

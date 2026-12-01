@@ -1,0 +1,5 @@
+{{attributes}}
+{{modifiers}} enum {{name}}
+{
+    {{members}}
+}

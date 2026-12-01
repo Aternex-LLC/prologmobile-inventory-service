@@ -1,0 +1,6 @@
+FILE Examples/Exceptions/InventoryUnavailableException.cs
+NAMESPACE Examples.Exceptions
+CLASS public sealed InventoryUnavailableException : Exception
+CONST public string SafeMessage = "The inventory could not be retrieved."
+CTOR public () : base(SafeMessage)
+CTOR public (Exception innerException) : base(SafeMessage, innerException)

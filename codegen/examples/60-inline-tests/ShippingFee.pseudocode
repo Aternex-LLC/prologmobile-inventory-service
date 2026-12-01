@@ -1,0 +1,22 @@
+FILE Examples/InlineTests/ShippingFee.cs
+TESTS Examples/InlineTests Examples.InlineTests.Tests
+NAMESPACE Examples.InlineTests
+CLASS public sealed ShippingFee
+CONST public int FreeFrom = 100
+FIELD private readonly decimal _perKilogram
+CTOR public (decimal perKilogram)
+  GUARD perKilogram NOT NEGATIVE
+  SET _perKilogram = perKilogram
+METHOD public decimal Quote(int grams, decimal orderTotal)
+  GUARD grams POSITIVE
+  IF orderTotal >= FreeFrom RETURN 0m
+  RETURN Math.Ceiling(grams / 1000m) * _perKilogram
+SUBJECT new ShippingFee(2.5m)
+EXAMPLE subject.Quote(1500, 10m) == 5m
+EXAMPLE subject.Quote(1, 100m) == 0m
+THROWS ArgumentOutOfRangeException subject.Quote(0, 10m)
+THROWS ArgumentOutOfRangeException new ShippingFee(-1m)
+FACT Free_shipping_starts_at_the_threshold
+  LET fee = new ShippingFee(9m)
+  EXPECT fee.Quote(1000, ShippingFee.FreeFrom - 1) == 9m
+  EXPECT fee.Quote(1000, ShippingFee.FreeFrom) == 0m

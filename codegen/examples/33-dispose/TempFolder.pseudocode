@@ -1,0 +1,16 @@
+FILE Examples/Disposal/TempFolder.cs
+NAMESPACE Examples.Disposal
+CLASS public sealed TempFolder : IDisposable
+FIELD private bool _disposed
+CTOR public (string root)
+  GUARD root NOT EMPTY
+  SET FullPath = Path.Combine(root, Guid.NewGuid().ToString("N"))
+  DO Directory.CreateDirectory(FullPath)
+PROP public string FullPath { get; }
+METHOD public void Dispose()
+  IF _disposed RETURN
+  DO Directory.Delete(FullPath, recursive: true)
+  SET _disposed = true
+METHOD public string Combine(string name)
+  GUARD _disposed NOT DISPOSED
+  RETURN Path.Combine(FullPath, name)

@@ -1,0 +1,137 @@
+FILE src/Inventory.Api/Domain/InventoryAggregator.cs
+USING Inventory.Api.Common
+NAMESPACE Inventory.Api
+CLASS public sealed InventoryAggregator : IInventoryAggregator
+CONST private string Discontinued = "DISCONTINUED"
+METHOD public AggregateResult Summarize(IReadOnlyList<InventoryItem> items)
+  GUARD items NOT NULL
+  LET included = new List<InventoryItem>()
+  LET excluded = new List<ExcludedItem>()
+  FOREACH item in items
+    DO Partition(item, included, excluded)
+  END
+  LET groups = included.GroupBy(item => item.Category, StringComparer.Ordinal)
+  LET orderedGroups = groups.OrderBy(group => group.Key, StringComparer.Ordinal)
+  LET categories = orderedGroups.Select(group => SummarizeCategory(group.Key, group)).ToList()
+  RETURN new AggregateResult(categories.AsReadOnly(), OrderById(excluded, entry => entry.Item.Id).AsReadOnly(), CalculateMoneyPlaces(items))
+METHOD private static int CalculateMoneyPlaces(IReadOnlyList<InventoryItem> items)
+  RETURN items.Select(item => item.Price).MoneyPlaces()
+METHOD private static void Partition(InventoryItem item, List<InventoryItem> included, List<ExcludedItem> excluded)
+  LET reason = ReasonFor(item)
+  IF reason is null
+    DO included.Add(item)
+  ELSE
+    DO excluded.Add(new ExcludedItem(item, reason))
+  END
+METHOD internal static string? ReasonFor(InventoryItem item)
+  RETURN CategoryReason((item ?? throw new ArgumentNullException(nameof(item))).Category) ?? AmountReason(item.Quantity, "Quantity") ?? AmountReason(item.Price, "Price")
+METHOD private static string? CategoryReason(string category)
+  RETURN category == Discontinued ? "Category is discontinued" : null
+METHOD private static string? AmountReason(decimal amount, string name)
+  IF amount < 0m RETURN $"{name} is negative"
+  IF amount == 0m RETURN $"{name} is zero"
+  RETURN null
+METHOD private static List<T> OrderById<T>(IEnumerable<T> items, Func<T, int> id)
+  RETURN items.OrderBy(id).ToList()
+METHOD private static CategorySummary SummarizeCategory(string category, IEnumerable<InventoryItem> items)
+  LET ordered = OrderById(items, item => item.Id)
+  LET newest = ordered[0]
+  FOREACH item in ordered
+    IF item.LastUpdated > newest.LastUpdated SET newest = item
+  END
+  RETURN new CategorySummary(category, ordered.Sum(item => item.Price * item.Quantity), ordered.Count, newest, ordered.AsReadOnly())
+FACT Zero_amounts_have_the_zero_reason
+  EXPECT InventoryAggregator.ReasonFor(Sample.Item(1, "TOOLS", 0m, 1)) == "Price is zero"
+  EXPECT InventoryAggregator.ReasonFor(Sample.Item(2, "TOOLS", 1m, 0)) == "Quantity is zero"
+FACT A_null_list_element_is_rejected
+  EXPECT ArgumentNullException FROM new InventoryAggregator().Summarize([null!])
+FACT A_non_null_list_element_is_summarized
+  LET item = Sample.Item(1, "TOOLS", 2m, 1)
+  EXPECT new InventoryAggregator().Summarize([item]).Categories.Single().Items.Single() == item
+FACT Money_places_cover_all_source_records_and_are_bounded
+  LET aggregator = new InventoryAggregator()
+  EXPECT aggregator.Summarize([]).MoneyPlaces == 2
+  EXPECT aggregator.Summarize([Sample.Item(1, "TOOLS", 1.234m, 1)]).MoneyPlaces == 3
+  EXPECT aggregator.Summarize([Sample.Item(1, "TOOLS", 1m, 1), Sample.Item(2, "DISCONTINUED", 0.123456m, 1)]).MoneyPlaces == 6
+  EXPECT aggregator.Summarize([Sample.Item(1, "TOOLS", 0.1234567m, 1)]).MoneyPlaces == 6
+FACT Money_places_cover_included_and_excluded_source_prices
+  LET items = new[] { Sample.Item(1, "TOOLS", 1.2m, 1), Sample.Item(2, "DISCONTINUED", 0.1234567m, 1) }
+  EXPECT new InventoryAggregator().Summarize(items).MoneyPlaces == 6
+FACT Money_places_of_exactly_six_are_kept
+  EXPECT new InventoryAggregator().Summarize([Sample.Item(1, "TOOLS", 0.123456m, 1)]).MoneyPlaces == 6
+FACT Aggregate_collections_cannot_be_mutated
+  LET result = new InventoryAggregator().Summarize([Sample.Item(1, "Tools", 1m, 1), Sample.Item(2, "Tools", 1m, 0)])
+  EXPECT NotSupportedException FROM ((IList<CategorySummary>)result.Categories).Clear()
+  EXPECT NotSupportedException FROM ((IList<ExcludedItem>)result.ExcludedItems).Clear()
+  EXPECT NotSupportedException FROM ((IList<InventoryItem>)result.Categories.Single().Items).Clear()
+  EXPECT result.Categories.Single().Items.Single().Id == 1
+  EXPECT result.ExcludedItems.Single().Item.Id == 2
+FACT Smallest_positive_quantity_and_price_are_included
+  LET item = Sample.Item(1, "Tools", 0.0000000000000000000000000001m, 1)
+  LET result = new InventoryAggregator().Summarize([item])
+  EXPECT result.ExcludedItems.Count is 0
+  EXPECT result.Categories.Single().Items.Single() == item
+  EXPECT result.Categories.Single().AvailableRecordCount == 1
+  EXPECT result.Categories.Single().TotalInventoryValue == 0.0000000000000000000000000001m
+FACT Zero_quantity_records_are_left_out_of_every_figure
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(1, "Tools", 2.50m, 4), Sample.Item(2, "Tools", 99m, 0)]).Categories
+  EXPECT summaries.Single().AvailableRecordCount == 1
+  EXPECT summaries.Single().TotalInventoryValue == 10.00m
+  EXPECT summaries.Single().Items.Select(item => item.Id).ToArray() == new[] { 1 }
+FACT A_category_whose_records_are_all_zero_quantity_does_not_appear
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(1, "Tools", 2m, 0), Sample.Item(2, "Books", 3m, 1)]).Categories
+  EXPECT summaries.Select(summary => summary.Category).ToArray() == new[] { "Books" }
+FACT Categories_are_ordered_by_name_and_items_by_id
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(5, "Tools", 1m, 1), Sample.Item(3, "Books", 1m, 1), Sample.Item(2, "Tools", 1m, 1)]).Categories
+  EXPECT summaries.Select(summary => summary.Category).ToArray() == new[] { "Books", "Tools" }
+  EXPECT summaries[1].Items.Select(item => item.Id).ToArray() == new[] { 2, 5 }
+FACT Items_are_ordered_by_id_even_when_names_sort_differently
+  LET apple = Sample.Item(1, "Tools", 1m, 1) with { Name = "apple" }
+  LET banana = Sample.Item(2, "Tools", 1m, 1) with { Name = "Banana" }
+  EXPECT new InventoryAggregator().Summarize([banana, apple]).Categories.Single().Items.Select(item => item.Id).ToArray() == new[] { 1, 2 }
+  EXPECT new InventoryAggregator().Summarize([apple with { Id = 2 }, banana with { Id = 1 }]).Categories.Single().Items.Select(item => (item.Id, item.Name)).ToArray() == new[] { (1, "Banana"), (2, "apple") }
+FACT Categories_are_ordered_ordinally_not_by_culture
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(1, "apple", 1m, 1), Sample.Item(2, "Banana", 1m, 1)]).Categories
+  EXPECT summaries.Select(summary => summary.Category).ToArray() == new[] { "Banana", "apple" }
+FACT Categories_are_grouped_by_exact_name
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(1, "Tools", 1m, 1), Sample.Item(2, "tools", 1m, 1)]).Categories
+  EXPECT summaries.Count == 2
+FACT The_value_is_the_exact_sum_of_price_times_quantity
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(1, "Tools", 149.99m, 12), Sample.Item(2, "Tools", 0.333m, 3)]).Categories
+  EXPECT summaries.Single().TotalInventoryValue == 1800.879m
+FACT The_most_recent_record_wins_and_ties_keep_the_first_lowest_id
+  LET newest = Sample.Item(9, "Tools", 1m, 1) with { LastUpdated = Sample.Moment.AddHours(5) }
+  LET tied = Sample.Item(4, "Tools", 1m, 1) with { LastUpdated = Sample.Moment.AddHours(5) }
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(1, "Tools", 1m, 1), newest, tied]).Categories
+  EXPECT summaries.Single().MostRecentlyUpdated == tied
+FACT An_older_record_with_a_higher_id_does_not_replace_the_most_recent
+  LET newest = Sample.Item(1, "Tools", 1m, 1) with { LastUpdated = Sample.Moment.AddHours(5) }
+  LET older = Sample.Item(2, "Tools", 1m, 1) with { LastUpdated = Sample.Moment.AddHours(4) }
+  EXPECT new InventoryAggregator().Summarize([older, newest]).Categories.Single().MostRecentlyUpdated == newest
+FACT A_newer_zero_quantity_record_cannot_be_the_most_recent
+  LET summaries = new InventoryAggregator().Summarize([Sample.Item(1, "Tools", 1m, 1), Sample.Item(9, "Tools", 1m, 0)]).Categories
+  EXPECT summaries.Single().MostRecentlyUpdated.Id == 1
+FACT A_value_too_large_for_decimal_throws_overflow
+  EXPECT OverflowException FROM new InventoryAggregator().Summarize([Sample.Item(1, "Tools", decimal.MaxValue, 2)])
+FACT A_decimal_maximum_value_is_a_valid_category_total
+  EXPECT new InventoryAggregator().Summarize([Sample.Item(1, "Tools", decimal.MaxValue, 1)]).Categories.Single().TotalInventoryValue == decimal.MaxValue
+FACT Individually_representable_values_whose_sum_equals_decimal_maximum_are_accepted
+  EXPECT new InventoryAggregator().Summarize([Sample.Item(1, "Tools", decimal.MaxValue - 1m, 1), Sample.Item(2, "Tools", 1m, 1)]).Categories.Single().TotalInventoryValue == decimal.MaxValue
+FACT Individually_representable_values_whose_sum_exceeds_decimal_maximum_throw
+  EXPECT OverflowException FROM new InventoryAggregator().Summarize([Sample.Item(1, "Tools", decimal.MaxValue, 1), Sample.Item(2, "Tools", 1m, 1)])
+FACT No_items_give_no_categories
+  EXPECT new InventoryAggregator().Summarize([]).Categories.Count is 0
+FACT Excluded_records_are_listed_with_one_reason_each_in_id_order
+  LET result = new InventoryAggregator().Summarize([Sample.Item(6, "TOOLS", 2m, 3), Sample.Item(5, "TOOLS", -1m, 2), Sample.Item(4, "TOOLS", 0m, 2), Sample.Item(3, "TOOLS", 2m, -1), Sample.Item(2, "TOOLS", 2m, 0), Sample.Item(1, "DISCONTINUED", 2m, 5)])
+  EXPECT result.ExcludedItems.Select(entry => (entry.Item.Id, entry.Reason)).ToArray() == new[] { (1, "Category is discontinued"), (2, "Quantity is zero"), (3, "Quantity is negative"), (4, "Price is zero"), (5, "Price is negative") }
+  EXPECT result.Categories.Single().Items.Select(item => item.Id).ToArray() == new[] { 6 }
+  EXPECT result.Categories.Single().TotalInventoryValue == 6m
+FACT A_discontinued_record_with_stock_never_counts
+  LET result = new InventoryAggregator().Summarize([Sample.Item(1, "DISCONTINUED", 9m, 4)])
+  EXPECT result.Categories.Count is 0
+  EXPECT result.ExcludedItems.Single().Reason == "Category is discontinued"
+EXAMPLE InventoryAggregator.ReasonFor(Sample.Item(1, "DISCONTINUED", 0m, 0)) == "Category is discontinued"
+EXAMPLE InventoryAggregator.ReasonFor(Sample.Item(1, "TOOLS", 0m, 0)) == "Quantity is zero"
+EXAMPLE InventoryAggregator.ReasonFor(Sample.Item(1, "TOOLS", 1m, 1)) == null
+THROWS ArgumentNullException InventoryAggregator.ReasonFor(null!)
+THROWS ArgumentNullException new InventoryAggregator().Summarize(null!)

@@ -1,0 +1,24 @@
+FILE Examples/Properties/Thermostat.cs
+NAMESPACE Examples.Properties
+CLASS public sealed Thermostat
+FIELD private readonly decimal[] _history = new decimal[24]
+PROP public decimal Target
+  GET
+    RETURN field
+  SET
+    GUARD value IN 5m..30m
+    SET field = value
+PROP public string? Room
+  GET
+  INIT
+    GUARD value NOT EMPTY
+    SET field = value.Trim()
+PROP public string Label { get; private set; } = "Main"
+PROP public decimal this[int hour]
+  GET
+    RETURN _history[hour]
+  SET
+    SET _history[hour] = value
+METHOD public void Rename(string label)
+  GUARD label NOT EMPTY
+  SET Label = label.Trim()

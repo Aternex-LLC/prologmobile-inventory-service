@@ -1,0 +1,50 @@
+FILE src/Inventory.Api/Upstream/BufferingHandler.cs
+USING System.Net
+NAMESPACE Inventory.Api
+CLASS public sealed BufferingHandler : DelegatingHandler
+OPTIONS UpstreamOptions options
+METHOD protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+  LET response = await base.SendAsync(request, cancellationToken)
+  SET response.RequestMessage = request
+  TRY
+    AWAIT response.Content.LoadIntoBufferAsync(_options.MaxResponseBytes, cancellationToken)
+    RETURN response
+  CATCH
+    DO response.Dispose()
+    THROW
+  END
+THROWS ArgumentNullException new BufferingHandler(null!)
+FACT A_body_that_stalls_after_the_headers_times_out_the_attempt_and_is_retried
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler)
+  USING result = await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT result.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT A_body_cut_off_after_the_headers_is_retried
+  USING handler = new ScriptedHandler(UpstreamAnswers.CutOff(), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler)
+  USING result = await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT result.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT A_body_over_the_size_limit_is_dropped_and_ends_as_unreachable
+  LET body = new string(' ', 4000) + "{}"
+  USING handler = new ScriptedHandler(UpstreamAnswers.Text(body), UpstreamAnswers.Text(body), UpstreamAnswers.Text(body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_200_whose_body_stalls_on_every_attempt_ends_as_a_timeout
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled())
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_body_of_unknown_length_over_the_size_limit_is_dropped_and_ends_as_unreachable
+  LET body = new string(' ', 4000) + "{}"
+  USING handler = new ScriptedHandler(UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_body_cut_off_on_every_attempt_is_unreachable
+  USING handler = new ScriptedHandler(UpstreamAnswers.CutOff(), UpstreamAnswers.CutOff(), UpstreamAnswers.CutOff())
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3

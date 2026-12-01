@@ -1,0 +1,4 @@
+if (!Enum.IsDefined({{value}}))
+{
+    throw new ArgumentOutOfRangeException(nameof({{value}}));
+}

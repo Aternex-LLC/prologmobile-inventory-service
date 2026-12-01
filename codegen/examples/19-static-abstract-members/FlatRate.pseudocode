@@ -1,0 +1,7 @@
+FILE Examples/Structs/FlatRate.cs
+USING Examples.Interfaces
+NAMESPACE Examples.Structs
+RECORD public readonly struct FlatRate(decimal Amount) : IShippingRate<FlatRate>
+PROP public static FlatRate Zero { get; } = new(0m)
+METHOD public static FlatRate operator +(FlatRate left, FlatRate right)
+  RETURN new(left.Amount + right.Amount)

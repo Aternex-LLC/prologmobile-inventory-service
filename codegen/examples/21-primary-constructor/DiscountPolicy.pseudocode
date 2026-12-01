@@ -1,0 +1,6 @@
+FILE Examples/PrimaryConstructors/DiscountPolicy.cs
+NAMESPACE Examples.PrimaryConstructors
+CLASS public sealed DiscountPolicy(decimal threshold, decimal percent)
+PROP public decimal Threshold { get; } = threshold
+METHOD public decimal Apply(decimal total)
+  RETURN total >= Threshold ? total * (1m - (percent / 100m)) : total

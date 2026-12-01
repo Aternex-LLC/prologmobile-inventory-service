@@ -1,0 +1,15 @@
+FILE tests/Inventory.Tests/BrokenAnswers.cs
+USING System.Net.Http.Headers
+NAMESPACE Inventory.Tests
+CLASS public static BrokenAnswers
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Charset(string body, string charset)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, MediaTypeHeaderValue.Parse($"application/json; charset={charset}")) })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> MediaType(string body, string mediaType)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, mediaType) })
+FACT Broken_answer_responses_are_owned_and_disposed_by_the_consumer
+  FOREACH answer in new[] { BrokenAnswers.Charset("{}", "utf-8"), BrokenAnswers.MediaType("{}", "text/plain") }
+    USING response = await answer(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10))
+    EXPECT response.StatusCode == HttpStatusCode.OK
+    DO response.Content.Dispose()
+    EXPECT ObjectDisposedException FROM await response.Content.ReadAsStringAsync()
+  END

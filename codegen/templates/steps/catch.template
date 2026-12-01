@@ -1,0 +1,4 @@
+catch ({{declaration}}){{filter}}
+{
+    {{body}}
+}

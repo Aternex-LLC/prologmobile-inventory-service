@@ -1,0 +1,8 @@
+FILE Examples/Generics/Ranges.cs
+NAMESPACE Examples.Generics
+CLASS public static Ranges
+METHOD public static T Clamp<T>(T value, T min, T max) where T : IComparable<T>
+  IF value.CompareTo(min) < 0 RETURN min
+  RETURN value.CompareTo(max) > 0 ? max : value
+METHOD public static TOut[] MapAll<TIn, TOut>(IReadOnlyList<TIn> items, Func<TIn, TOut> map) where TIn : notnull where TOut : notnull
+  RETURN [.. items.Select(map)]
