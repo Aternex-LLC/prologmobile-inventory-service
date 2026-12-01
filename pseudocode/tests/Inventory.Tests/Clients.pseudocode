@@ -1,0 +1,5 @@
+FILE tests/Inventory.Tests/Clients.cs
+NAMESPACE Inventory.Tests
+CLASS public static Clients
+CONST public string Header = "X-Client-Key"
+EXAMPLE Clients.Header == "X-Client-Key"

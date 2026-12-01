@@ -13,4 +13,11 @@
     <ProjectReference Include="../../src/Inventory.Api/Inventory.Api.csproj" />
     <ProjectReference Include="../../src/Inventory.Mock/Inventory.Mock.csproj" />
   </ItemGroup>
+  <ItemGroup Label="composed">
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Time.Testing" />
+    <Using Include="Polly.Timeout" />
+  </ItemGroup>
 </Project>

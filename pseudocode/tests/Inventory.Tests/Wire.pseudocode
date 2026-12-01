@@ -1,0 +1,36 @@
+FILE tests/Inventory.Tests/Wire.cs
+NAMESPACE Inventory.Tests
+CLASS public static Wire
+METHOD public static SocketsHttpHandler PrimaryOf(HttpMessageHandler handler)
+  RETURN WireInspection.WalkToPrimary(handler)
+THROWS ArgumentNullException Wire.PrimaryOf(null!)
+THROWS InvalidOperationException Wire.PrimaryOf(new BudgetStartHandler(TimeProvider.System))
+FACT A_chain_ending_in_another_handler_reports_its_type
+  USING terminal = new HttpClientHandler()
+  USING chain = new BudgetStartHandler(TimeProvider.System) { InnerHandler = terminal }
+  LET error = Assert.Throws<InvalidOperationException>(() => Wire.PrimaryOf(chain))
+  EXPECT error.Message == "The handler chain ends in HttpClientHandler, not SocketsHttpHandler."
+FACT A_chain_ending_in_a_sockets_handler_returns_it
+  USING terminal = new SocketsHttpHandler()
+  USING chain = new BudgetStartHandler(TimeProvider.System) { InnerHandler = terminal }
+  EXPECT ReferenceEquals(Wire.PrimaryOf(chain), terminal) == true
+FACT A_sockets_handler_is_its_own_primary
+  USING terminal = new SocketsHttpHandler()
+  EXPECT ReferenceEquals(Wire.PrimaryOf(terminal), terminal) == true
+METHOD public static int MoneyFieldsWithPlaces(string json, int places)
+  RETURN WireInspection.CountMoneyFields(json, places)
+THROWS ArgumentOutOfRangeException Wire.MoneyFieldsWithPlaces("{\"price\":1}", 0)
+THROWS ArgumentOutOfRangeException Wire.MoneyFieldsWithPlaces("{\"price\":1.0}", 1)
+THROWS ArgumentOutOfRangeException Wire.MoneyFieldsWithPlaces("{\"price\":1.0000000}", 7)
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1}", 2) == -1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.00}", 2) == 1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.000}", 3) == 1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.00000}", 5) == 1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.000000}", 6) == 1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.00e2}", 2) == -1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\" : 1.00 , \"totalInventoryValue\" : 2.00 }", 2) == 2
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\" : \"1.00\", \"totalInventoryValue\" : 2.00}", 2) == -1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.00,\"totalInventoryValue\":2.00}", 2) == 2
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.0,\"totalInventoryValue\":2.00}", 2) == -1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":1.000,\"totalInventoryValue\":2.00}", 2) == -1
+EXAMPLE Wire.MoneyFieldsWithPlaces("{\"price\":\"1.00\",\"totalInventoryValue\":2.00}", 2) == -1

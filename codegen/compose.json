@@ -3,5 +3,18 @@
   "service": "src/Inventory.Api/Inventory.Api.csproj",
   "tests": "tests/Inventory.Tests/Inventory.Tests.csproj"
  },
- "components": []
+ "components": [
+  {
+   "use": "upstream-client",
+   "with": {
+    "TestsFolder": "tests/Inventory.Tests",
+    "TestsNs": "Inventory.Tests",
+    "Ns": "Inventory.Api",
+    "Folder": "src/Inventory.Api/Upstream",
+    "Section": "Upstream",
+    "Client": "IRecordPageSource",
+    "Implementation": "RecordsClient"
+   }
+  }
+ ]
 }

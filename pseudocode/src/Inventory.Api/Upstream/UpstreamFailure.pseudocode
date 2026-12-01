@@ -1,0 +1,6 @@
+FILE src/Inventory.Api/Upstream/UpstreamFailure.cs
+NAMESPACE Inventory.Api
+ENUM public UpstreamFailure : int
+VALUE Unreachable = 0
+VALUE TimedOut = 1
+VALUE Saturated = 2

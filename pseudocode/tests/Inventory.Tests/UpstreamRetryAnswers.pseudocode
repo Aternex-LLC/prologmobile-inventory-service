@@ -1,0 +1,13 @@
+FILE tests/Inventory.Tests/UpstreamRetryAnswers.cs
+NAMESPACE Inventory.Tests
+CLASS public static UpstreamRetryAnswers
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Throttled(System.Net.Http.Headers.RetryConditionHeaderValue retryAfter)
+  RETURN token =>
+    RETURN Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(""), Headers = { RetryAfter = retryAfter } })
+  END
+
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> DelayedUnavailable(FakeTimeProvider timeProvider, System.Net.Http.Headers.RetryConditionHeaderValue retryAfter)
+  RETURN token =>
+    DO timeProvider.Advance(TimeSpan.FromMilliseconds(20))
+    RETURN Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Headers = { RetryAfter = retryAfter } })
+  END

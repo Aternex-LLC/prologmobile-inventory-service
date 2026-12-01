@@ -1,0 +1,34 @@
+FILE src/Inventory.Api/Upstream/UpstreamTransportErrors.cs
+USING Polly.CircuitBreaker
+USING Polly.RateLimiting
+USING Polly.Timeout
+NAMESPACE Inventory.Api
+CLASS public static UpstreamTransportErrors
+METHOD public static bool IsHandled(Exception error, CancellationToken cancellationToken)
+  GUARD error NOT NULL
+  RETURN error is HttpRequestException or BrokenCircuitException or TimeoutRejectedException or RateLimiterRejectedException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested
+METHOD public static UpstreamFailure Classify(Exception error)
+  GUARD error NOT NULL
+  RETURN error switch
+    CASE HttpRequestException or BrokenCircuitException => UpstreamFailure.Unreachable
+    CASE TimeoutRejectedException or OperationCanceledException => UpstreamFailure.TimedOut
+    CASE RateLimiterRejectedException => UpstreamFailure.Saturated
+    CASE _ => throw new ArgumentException("Unhandled transport exception.", nameof(error))
+  END
+THROWS ArgumentNullException UpstreamTransportErrors.IsHandled(null!, CancellationToken.None)
+THROWS ArgumentNullException UpstreamTransportErrors.Classify(null!)
+THROWS ArgumentException UpstreamTransportErrors.Classify(new InvalidOperationException())
+FACT Transport_errors_are_classified_without_http
+  EXPECT UpstreamTransportErrors.Classify(new HttpRequestException()) == UpstreamFailure.Unreachable
+  EXPECT UpstreamTransportErrors.Classify(new Polly.CircuitBreaker.BrokenCircuitException()) == UpstreamFailure.Unreachable
+  EXPECT UpstreamTransportErrors.Classify(new TimeoutRejectedException()) == UpstreamFailure.TimedOut
+  EXPECT UpstreamTransportErrors.Classify(new TaskCanceledException()) == UpstreamFailure.TimedOut
+  EXPECT UpstreamTransportErrors.Classify(new Polly.RateLimiting.RateLimiterRejectedException()) == UpstreamFailure.Saturated
+FACT Only_transport_failures_and_unrequested_cancellations_are_handled
+  EXPECT UpstreamTransportErrors.IsHandled(new HttpRequestException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new Polly.CircuitBreaker.BrokenCircuitException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new TimeoutRejectedException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new Polly.RateLimiting.RateLimiterRejectedException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new TaskCanceledException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new TaskCanceledException(), new CancellationToken(true)) == false
+  EXPECT UpstreamTransportErrors.IsHandled(new InvalidOperationException(), CancellationToken.None) == false
