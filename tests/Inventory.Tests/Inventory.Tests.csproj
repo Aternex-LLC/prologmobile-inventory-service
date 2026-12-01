@@ -9,7 +9,8 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <Using Include="Xunit" />
     <Using Include="System.Net" />
-    <Using Include="Service.Api" />
-    <ProjectReference Include="../../src/Service.Api/Service.Api.csproj" />
+    <Using Include="Inventory.Api" />
+    <ProjectReference Include="../../src/Inventory.Api/Inventory.Api.csproj" />
+    <ProjectReference Include="../../src/Inventory.Mock/Inventory.Mock.csproj" />
   </ItemGroup>
 </Project>

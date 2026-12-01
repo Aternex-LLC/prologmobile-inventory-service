@@ -67,8 +67,8 @@ jobs:
           RELEASE: ${{ steps.scope.outputs.mode != 'none' && steps.scope.outputs.level == 'release' }}
           AUDIT: ${{ steps.scope.outputs.mode == 'full' }}
         run: |
-          dotnet restore Service.slnx
-          if [[ $RELEASE == true ]]; then bash scripts/ci_background.sh format dotnet format Service.slnx --verify-no-changes --no-restore; fi
+          dotnet restore Inventory.slnx
+          if [[ $RELEASE == true ]]; then bash scripts/ci_background.sh format dotnet format Inventory.slnx --verify-no-changes --no-restore; fi
           if [[ $RELEASE == true || $AUDIT == true ]]; then bash scripts/ci_background.sh audit bash scripts/ci_audit.sh; fi
       - name: build (every analyzer on release), starting the live check as soon as the service is built
         if: steps.scope.outputs.mode != 'none' || steps.live.outputs.run == 'true'
@@ -79,10 +79,10 @@ jobs:
           Upstream__ApiKey: ${{ secrets.STAGING_API_KEY }}
         run: |
           if [[ $LIVE == true ]]; then
-            dotnet build src/Service.Api/Service.Api.csproj -c Release --no-restore "-p:RunAnalyzers=$ANALYZE"
+            dotnet build src/Inventory.Api/Inventory.Api.csproj -c Release --no-restore "-p:RunAnalyzers=$ANALYZE"
             bash scripts/ci_background.sh live python3 scripts/live_check.py
           fi
-          dotnet build Service.slnx -c Release --no-restore "-p:RunAnalyzers=$ANALYZE"
+          dotnet build Inventory.slnx -c Release --no-restore "-p:RunAnalyzers=$ANALYZE"
       - name: codegen check
         if: hashFiles('codegen/check.sh') != ''
         run: bash scripts/ci_wait.sh codegen
@@ -90,7 +90,7 @@ jobs:
         if: steps.scope.outputs.mode != 'none'
         env:
           FILTER: ${{ steps.scope.outputs.filter }}
-        run: dotnet test Service.slnx -c Release --no-build --collect 'XPlat Code Coverage' --results-directory cov ${FILTER:+--filter "$FILTER"}
+        run: dotnet test Inventory.slnx -c Release --no-build --collect 'XPlat Code Coverage' --results-directory cov ${FILTER:+--filter "$FILTER"}
       - name: coverage
         if: steps.scope.outputs.mode != 'none'
         env:

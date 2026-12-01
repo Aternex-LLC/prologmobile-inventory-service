@@ -1,6 +1,6 @@
-FILE src/Service.Api/Common/MoneyExtensions.cs
+FILE src/Inventory.Api/Common/MoneyExtensions.cs
 USING System.Globalization
-NAMESPACE Service.Api.Common
+NAMESPACE Inventory.Api.Common
 CLASS public static MoneyExtensions
 FIELD private static readonly CultureInfo UnitedStates = CultureInfo.GetCultureInfo("en-US")
 CONST public int MaxPlaces = 6

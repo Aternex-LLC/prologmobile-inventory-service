@@ -1,7 +1,7 @@
 {
  "projects": {
-  "service": "src/Service.Api/Service.Api.csproj",
-  "tests": "tests/Service.Tests/Service.Tests.csproj"
+  "service": "src/Inventory.Api/Inventory.Api.csproj",
+  "tests": "tests/Inventory.Tests/Inventory.Tests.csproj"
  },
  "components": []
 }

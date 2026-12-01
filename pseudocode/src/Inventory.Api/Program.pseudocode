@@ -1,6 +1,6 @@
-FILE src/Service.Api/Program.cs
+FILE src/Inventory.Api/Program.cs
 USING System.Diagnostics.CodeAnalysis
-NAMESPACE Service.Api
+NAMESPACE Inventory.Api
 CLASS public static Program
 CONST public string HealthRoute = "/health"
 ATTR ExcludeFromCodeCoverage(Justification = "Process entry point; CreateApp is tested over real HTTP")

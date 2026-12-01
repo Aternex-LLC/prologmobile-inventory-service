@@ -15,7 +15,7 @@ class CoverageGateTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.directory = Path(scratch.name)
 
-    def report(self, package="Service.Api", hits="1", condition=None):
+    def report(self, package="Inventory.Api", hits="1", condition=None):
         root = ElementTree.Element("coverage")
         package_node = ElementTree.SubElement(root, "package", name=package)
         cls = ElementTree.SubElement(package_node, "class", filename="Program.cs")
@@ -53,8 +53,8 @@ class CoverageGateTests(unittest.TestCase):
 
     def test_only_the_changed_files_are_gated_on_a_pull_request(self):
         self.report(hits="0")
-        self.run_gate(1, "COVERAGE GATE FAILED", "--files=src/Service.Api/Program.cs")
-        self.run_gate(0, "lines 0/0", "--files=src/Service.Api/Other.cs")
+        self.run_gate(1, "COVERAGE GATE FAILED", "--files=src/Inventory.Api/Program.cs")
+        self.run_gate(0, "lines 0/0", "--files=src/Inventory.Api/Other.cs")
 
     def test_no_report(self):
         self.run_gate(1, "no coverage report")
@@ -70,18 +70,18 @@ class AffectedTests(unittest.TestCase):
         self.assertEqual("none", self.scope(["README.md", "docs/a.md"])["mode"])
 
     def test_a_changed_type_runs_the_tests_that_name_it_and_gates_its_coverage(self):
-        result = self.scope(["pseudocode/src/Service.Api/Cart.pseudocode", "src/Service.Api/Cart.cs"],
-                            {"tests/Service.Tests/CartTests.cs": "new Cart()", "tests/Service.Tests/OrderTests.cs": "new Order()", "tests/Service.Tests/Checkout.cs": "Cart.Total"})
+        result = self.scope(["pseudocode/src/Inventory.Api/Cart.pseudocode", "src/Inventory.Api/Cart.cs"],
+                            {"tests/Inventory.Tests/CartTests.cs": "new Cart()", "tests/Inventory.Tests/OrderTests.cs": "new Order()", "tests/Inventory.Tests/Checkout.cs": "Cart.Total"})
         self.assertEqual("diff", result["mode"])
         self.assertEqual("FullyQualifiedName~.CartTests|FullyQualifiedName~.Checkout", result["filter"])
-        self.assertEqual("src/Service.Api/Cart.cs", result["files"])
+        self.assertEqual("src/Inventory.Api/Cart.cs", result["files"])
 
     def test_anything_outside_code_and_tests_runs_everything(self):
-        for path in ("Directory.Build.props", "src/Service.Api/Service.Api.csproj", "codegen/pseudocode_to_csharp.py", ".github/workflows/ci.yml"):
-            self.assertEqual("full", self.scope([path, "src/Service.Api/Cart.cs"])["mode"], path)
+        for path in ("Directory.Build.props", "src/Inventory.Api/Inventory.Api.csproj", "codegen/pseudocode_to_csharp.py", ".github/workflows/ci.yml"):
+            self.assertEqual("full", self.scope([path, "src/Inventory.Api/Cart.cs"])["mode"], path)
 
     def test_code_no_test_names_runs_everything(self):
-        self.assertEqual("full", self.scope(["src/Service.Api/Cart.cs"], {"tests/Service.Tests/OrderTests.cs": "new Order()"})["mode"])
+        self.assertEqual("full", self.scope(["src/Inventory.Api/Cart.cs"], {"tests/Inventory.Tests/OrderTests.cs": "new Order()"})["mode"])
 
 
 class ClientLeakCheckTests(unittest.TestCase):

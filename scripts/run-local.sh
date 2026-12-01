@@ -7,4 +7,4 @@ if [[ -f .env ]]; then
     source .env
 fi
 set +a
-exec dotnet run --project src/Service.Api --urls "${1:-http://127.0.0.1:5000}"
+exec dotnet run --project src/Inventory.Api --urls "${1:-http://127.0.0.1:5000}"
