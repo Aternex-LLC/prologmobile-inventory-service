@@ -1,0 +1,6 @@
+self-hosted-runner:
+  labels:
+    - aternex-2c
+    - aternex-4c
+    - aternex-8c
+    - aternex-16c

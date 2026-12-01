@@ -1,0 +1,31 @@
+FILE src/Service.Api/Program.cs
+USING System.Diagnostics.CodeAnalysis
+NAMESPACE Service.Api
+CLASS public static Program
+CONST public string HealthRoute = "/health"
+ATTR ExcludeFromCodeCoverage(Justification = "Process entry point; CreateApp is tested over real HTTP")
+METHOD public static async Task Main(string[] args)
+  AWAIT USING app = CreateApp(args)
+  AWAIT app.RunAsync()
+METHOD public static WebApplication CreateApp(string[] args)
+  LET builder = WebApplication.CreateBuilder(args)
+  DO builder.Services.AddProblemDetails()
+  DO builder.Services.AddHealthChecks()
+  LET app = builder.Build()
+  DO app.UseExceptionHandler()
+  DO app.MapHealthChecks(HealthRoute)
+  RETURN app
+FACT The_health_route_answers_200_over_real_http
+  AWAIT USING app = Program.CreateApp(["--urls=http://127.0.0.1:0"])
+  DO await app.StartAsync()
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + Program.HealthRoute))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+FACT An_unhandled_exception_is_answered_as_a_500_problem
+  AWAIT USING app = Program.CreateApp(["--urls=http://127.0.0.1:0"])
+  DO Microsoft.AspNetCore.Builder.EndpointRouteBuilderExtensions.MapGet(app, "/boom", (Func<string>)(() => throw new InvalidOperationException("boom")))
+  DO await app.StartAsync()
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + "/boom"))
+  EXPECT response.StatusCode == HttpStatusCode.InternalServerError
+  EXPECT response.Content.Headers.ContentType!.MediaType == "application/problem+json"

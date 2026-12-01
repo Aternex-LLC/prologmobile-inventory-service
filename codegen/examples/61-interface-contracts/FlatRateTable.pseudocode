@@ -1,0 +1,9 @@
+FILE Examples/Contracts/FlatRateTable.cs
+TESTS Examples/Contracts Examples.Contracts.Tests
+NAMESPACE Examples.Contracts
+CLASS public sealed FlatRateTable : IRateTable
+FIELD private static readonly FrozenSet<string> Regions = new[] { "EU", "US" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase)
+METHOD public decimal RateFor(string region)
+  IF !Regions.Contains(region) THROW new KeyNotFoundException(region)
+  RETURN 4m
+SUBJECT new FlatRateTable()

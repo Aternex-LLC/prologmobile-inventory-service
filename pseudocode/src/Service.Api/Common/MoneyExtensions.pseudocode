@@ -1,0 +1,89 @@
+FILE src/Service.Api/Common/MoneyExtensions.cs
+USING System.Globalization
+NAMESPACE Service.Api.Common
+CLASS public static MoneyExtensions
+FIELD private static readonly CultureInfo UnitedStates = CultureInfo.GetCultureInfo("en-US")
+CONST public int MaxPlaces = 6
+METHOD public static decimal AsDecimal(this double value)
+  IF double.IsNaN(value) || double.IsInfinity(value) THROW new ArgumentOutOfRangeException(nameof(value), "Only finite numbers convert to decimal.")
+  RETURN decimal.Parse(value.ToString(CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture)
+METHOD public static decimal AsDecimal(this string value)
+  RETURN decimal.Parse(value, NumberStyles.Number, CultureInfo.InvariantCulture)
+METHOD public static decimal AsCurrency(this decimal value, int places = 2)
+  IF places < 0 || places > MaxPlaces THROW new ArgumentOutOfRangeException(nameof(places), "Money keeps 0 to 6 decimal places.")
+  RETURN decimal.Parse(Math.Round(value, places, MidpointRounding.AwayFromZero).ToString("F" + places.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture), NumberStyles.Number, CultureInfo.InvariantCulture)
+METHOD public static string AsFormattedUsd(this decimal value, int places = 2)
+  RETURN value.AsCurrency(places).ToString("C" + places.ToString(CultureInfo.InvariantCulture), UnitedStates)
+METHOD public static int DecimalPlaces(this decimal value)
+  RETURN value.Scale
+METHOD public static int MoneyPlaces(this IEnumerable<decimal> values)
+  RETURN Math.Min(MaxPlaces, values.Aggregate(2, (most, value) => Math.Max(most, (int)value.Scale)))
+EXAMPLE 0.1d.AsDecimal() == 0.1m
+EXAMPLE 2.675d.AsDecimal() == 2.675m
+EXAMPLE (-17151.51d).AsDecimal() == -17151.51m
+EXAMPLE "1234.5".AsDecimal() == 1234.5m
+EXAMPLE "-0.125".AsDecimal() == -0.125m
+EXAMPLE "1,234.56".AsDecimal() == 1234.56m
+THROWS ArgumentOutOfRangeException double.NaN.AsDecimal()
+THROWS ArgumentOutOfRangeException double.PositiveInfinity.AsDecimal()
+THROWS ArgumentOutOfRangeException double.NegativeInfinity.AsDecimal()
+THROWS ArgumentNullException ((string)null!).AsDecimal()
+THROWS FormatException "12,34x".AsDecimal()
+EXAMPLE 1.005m.AsCurrency() == 1.01m
+EXAMPLE 0.125m.AsCurrency() == 0.13m
+EXAMPLE 1.004m.AsCurrency() == 1.00m
+EXAMPLE (-1.005m).AsCurrency() == -1.01m
+EXAMPLE (-0.125m).AsCurrency() == -0.13m
+EXAMPLE (-1.004m).AsCurrency() == -1.00m
+EXAMPLE 0m.AsCurrency() == 0m
+EXAMPLE (-0.004m).AsCurrency().ToString(CultureInfo.InvariantCulture) == "0.00"
+EXAMPLE decimal.MaxValue.AsCurrency() == decimal.MaxValue
+EXAMPLE 85103.84m.AsFormattedUsd() == "$85,103.84"
+EXAMPLE 0m.AsFormattedUsd() == "$0.00"
+EXAMPLE (-0.004m).AsFormattedUsd() == "$0.00"
+EXAMPLE 0.005m.AsFormattedUsd() == "$0.01"
+EXAMPLE (-0.005m).AsFormattedUsd() == "-$0.01"
+EXAMPLE (-1234.5m).AsFormattedUsd() == "-$1,234.50"
+EXAMPLE 1234567.891m.AsFormattedUsd() == "$1,234,567.89"
+EXAMPLE 12.345m.AsCurrency(3) == 12.345m
+EXAMPLE 1.0005m.AsCurrency(3) == 1.001m
+EXAMPLE (-1.0005m).AsCurrency(3) == -1.001m
+EXAMPLE 1.0004m.AsCurrency(3) == 1.000m
+EXAMPLE 2.5m.AsCurrency(3).ToString(CultureInfo.InvariantCulture) == "2.500"
+EXAMPLE 7m.AsCurrency().ToString(CultureInfo.InvariantCulture) == "7.00"
+EXAMPLE 2.5m.AsCurrency(0).ToString(CultureInfo.InvariantCulture) == "3"
+EXAMPLE 1.5m.AsCurrency(0) == 2m
+THROWS ArgumentOutOfRangeException 1m.AsCurrency(-1)
+THROWS ArgumentOutOfRangeException 1m.AsCurrency(7)
+EXAMPLE 1m.AsCurrency(6) == 1m
+EXAMPLE 12.345m.AsFormattedUsd(3) == "$12.345"
+EXAMPLE (-0.0005m).AsFormattedUsd(3) == "-$0.001"
+EXAMPLE 1234.5m.AsFormattedUsd(3) == "$1,234.500"
+EXAMPLE "4.990".AsDecimal().DecimalPlaces() == 3
+EXAMPLE 4.99m.DecimalPlaces() == 2
+EXAMPLE 5m.DecimalPlaces() == 0
+EXAMPLE new[] { 4.99m, 12.345m }.MoneyPlaces() == 3
+EXAMPLE new[] { 4.99m, 5m }.MoneyPlaces() == 2
+EXAMPLE Array.Empty<decimal>().MoneyPlaces() == 2
+EXAMPLE new[] { 0.00000001m }.MoneyPlaces() == 6
+THROWS ArgumentNullException ((IEnumerable<decimal>)null!).MoneyPlaces()
+EXAMPLE new[] { 1.25m }.MoneyPlaces() == 2
+EXAMPLE new[] { 0.00001m }.MoneyPlaces() == 5
+EXAMPLE new[] { 0.000001m }.MoneyPlaces() == 6
+EXAMPLE new[] { 0.0000001m }.MoneyPlaces() == 6
+EXAMPLE 0.0000005m.AsCurrency(6) == 0.000001m
+EXAMPLE 1m.AsCurrency(6).ToString(CultureInfo.InvariantCulture) == "1.000000"
+FACT AsCurrency_value_too_large_for_the_places_keeps_the_most_places_it_can
+  EXPECT decimal.MaxValue.AsCurrency().ToString(CultureInfo.InvariantCulture) == "79228162514264337593543950335"
+  EXPECT 792281625142643375935439503m.AsCurrency().ToString(CultureInfo.InvariantCulture) == "792281625142643375935439503.00"
+  EXPECT 792281625142643375935439503.35m.AsCurrency().ToString(CultureInfo.InvariantCulture) == "792281625142643375935439503.35"
+  EXPECT 792281625142643375935439504m.AsCurrency().ToString(CultureInfo.InvariantCulture) == "792281625142643375935439504.0"
+EXAMPLE 7.922816251426433e28.AsDecimal() == 79228162514264330000000000000m
+THROWS OverflowException 7.922816251426434e28.AsDecimal()
+EXAMPLE (-7.922816251426433e28).AsDecimal() == -79228162514264330000000000000m
+THROWS OverflowException (-7.922816251426434e28).AsDecimal()
+EXAMPLE "79228162514264337593543950335".AsDecimal() == decimal.MaxValue
+THROWS OverflowException "79228162514264337593543950336".AsDecimal()
+EXAMPLE "-79228162514264337593543950335".AsDecimal() == decimal.MinValue
+THROWS OverflowException "-79228162514264337593543950336".AsDecimal()
+THROWS ArgumentNullException ((IEnumerable<decimal>)null!).MoneyPlaces()

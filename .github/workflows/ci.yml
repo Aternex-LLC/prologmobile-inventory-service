@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: aternex-4c
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: generate the C# from the pseudocode, then start the codegen check beside the build
+        run: |
+          bash scripts/generate.sh
+          if [[ -f codegen/check.sh ]]; then bash scripts/ci_background.sh codegen bash codegen/check.sh; fi
+      - id: scope
+        name: what this change has to prove
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci_scope.sh
+      - id: live
+        name: live check needed
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: bash scripts/ci_live_needed.sh
+      - name: client leak check
+        run: python3 scripts/client_leak_check.py
+      - name: script tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: SOLID check of the pseudocode
+        run: |
+          found=$(python3 -I codegen/library.py --root . solid)
+          echo "$found"
+          test "$found" = "no findings"
+      - name: Require the staging secret
+        if: steps.live.outputs.run == 'true'
+        env:
+          Upstream__ApiKey: ${{ secrets.STAGING_API_KEY }}
+        run: test -n "$Upstream__ApiKey" || { echo "STAGING_API_KEY is missing" >&2; exit 1; }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        if: steps.scope.outputs.mode != 'none' || steps.live.outputs.run == 'true'
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+      - name: restore, then start format and the dependency audit beside the build
+        if: steps.scope.outputs.mode != 'none' || steps.live.outputs.run == 'true'
+        env:
+          RELEASE: ${{ steps.scope.outputs.mode != 'none' && steps.scope.outputs.level == 'release' }}
+          AUDIT: ${{ steps.scope.outputs.mode == 'full' }}
+        run: |
+          dotnet restore Service.slnx
+          if [[ $RELEASE == true ]]; then bash scripts/ci_background.sh format dotnet format Service.slnx --verify-no-changes --no-restore; fi
+          if [[ $RELEASE == true || $AUDIT == true ]]; then bash scripts/ci_background.sh audit bash scripts/ci_audit.sh; fi
+      - name: build (every analyzer on release), starting the live check as soon as the service is built
+        if: steps.scope.outputs.mode != 'none' || steps.live.outputs.run == 'true'
+        env:
+          ANALYZE: ${{ steps.scope.outputs.level == 'release' }}
+          LIVE: ${{ steps.live.outputs.run == 'true' }}
+          Upstream__BaseUrl: ${{ secrets.STAGING_BASE_URL }}
+          Upstream__ApiKey: ${{ secrets.STAGING_API_KEY }}
+        run: |
+          if [[ $LIVE == true ]]; then
+            dotnet build src/Service.Api/Service.Api.csproj -c Release --no-restore "-p:RunAnalyzers=$ANALYZE"
+            bash scripts/ci_background.sh live python3 scripts/live_check.py
+          fi
+          dotnet build Service.slnx -c Release --no-restore "-p:RunAnalyzers=$ANALYZE"
+      - name: codegen check
+        if: hashFiles('codegen/check.sh') != ''
+        run: bash scripts/ci_wait.sh codegen
+      - name: tests (${{ steps.scope.outputs.mode }})
+        if: steps.scope.outputs.mode != 'none'
+        env:
+          FILTER: ${{ steps.scope.outputs.filter }}
+        run: dotnet test Service.slnx -c Release --no-build --collect 'XPlat Code Coverage' --results-directory cov ${FILTER:+--filter "$FILTER"}
+      - name: coverage
+        if: steps.scope.outputs.mode != 'none'
+        env:
+          FILES: ${{ steps.scope.outputs.files }}
+        run: python3 scripts/coverage_gate.py cov ${FILES:+--files=$FILES}
+      - name: format
+        if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.level == 'release'
+        run: bash scripts/ci_wait.sh format
+      - name: no vulnerable packages
+        if: steps.scope.outputs.mode != 'none' && (steps.scope.outputs.level == 'release' || steps.scope.outputs.mode == 'full')
+        run: bash scripts/ci_wait.sh audit
+      - name: live check against the real upstream
+        if: steps.live.outputs.run == 'true'
+        run: |
+          bash scripts/ci_wait.sh live
+          echo "### Live staging check: PASSED against the real staging upstream, in the same job as every gate and test." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.live.outputs.run == 'true'
+        with:
+          name: staging-evidence
+          path: |
+            live-check/summary.json
+            live-check/upstream-pages.json
+      - name: rename test (template only)
+        if: github.repository == 'Aternex-LLC/dotnet-service-template'
+        run: bash scripts/test_rename.sh

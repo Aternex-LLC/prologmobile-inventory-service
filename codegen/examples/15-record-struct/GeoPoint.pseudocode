@@ -1,0 +1,6 @@
+FILE Examples/Structs/GeoPoint.cs
+NAMESPACE Examples.Structs
+RECORD public readonly struct GeoPoint(double Latitude, double Longitude)
+PROP public static GeoPoint Origin { get; } = new(0, 0)
+METHOD public GeoPoint WithLatitude(double latitude)
+  RETURN this with { Latitude = latitude }

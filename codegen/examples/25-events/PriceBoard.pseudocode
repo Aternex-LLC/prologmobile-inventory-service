@@ -1,0 +1,14 @@
+FILE Examples/Events/PriceBoard.cs
+USING Examples.Delegates
+NAMESPACE Examples.Events
+CLASS public sealed PriceBoard
+FIELD private readonly Dictionary<string, decimal> _prices = []
+EVENT public PriceChangedHandler? PriceChanged
+EVENT public EventHandler? Cleared
+METHOD public void SetPrice(string sku, decimal price)
+  LET old = _prices.GetValueOrDefault(sku)
+  SET _prices[sku] = price
+  DO PriceChanged?.Invoke(sku, old, price)
+METHOD public void Clear()
+  DO _prices.Clear()
+  DO Cleared?.Invoke(this, EventArgs.Empty)

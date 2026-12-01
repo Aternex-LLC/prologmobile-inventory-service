@@ -1,0 +1,16 @@
+FILE Examples/Structs/TokenReader.cs
+NAMESPACE Examples.Structs
+STRUCT public ref TokenReader
+FIELD private ReadOnlySpan<char> _remaining
+CTOR public (ReadOnlySpan<char> text)
+  SET _remaining = text
+METHOD public bool TryRead(out ReadOnlySpan<char> token)
+  LET separator = _remaining.IndexOf(',')
+  IF separator < 0
+    SET token = _remaining
+    SET _remaining = []
+    RETURN !token.IsEmpty
+  END
+  SET token = _remaining[..separator]
+  SET _remaining = _remaining[(separator + 1)..]
+  RETURN true

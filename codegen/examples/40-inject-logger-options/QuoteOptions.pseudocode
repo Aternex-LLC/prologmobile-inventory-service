@@ -1,0 +1,4 @@
+FILE Examples/Services/QuoteOptions.cs
+NAMESPACE Examples.Services
+CLASS public sealed QuoteOptions
+PROP public bool Express { get; init; }

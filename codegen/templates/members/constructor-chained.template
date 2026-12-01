@@ -1,0 +1,6 @@
+{{attributes}}
+{{access}} {{name}}({{parameters}})
+    : {{initializer}}
+{
+    {{body}}
+}

@@ -1,0 +1,21 @@
+FILE Examples/Generics/LookupTable.cs
+NAMESPACE Examples.Generics
+CLASS public sealed LookupTable<TKey, TValue> where TKey : notnull
+FIELD private readonly Dictionary<TKey, TValue> _values = []
+PROP public int Count => _values.Count
+METHOD public void AddRange(IEnumerable<KeyValuePair<TKey, TValue>> pairs)
+  NOTNULL pairs
+  FOREACH var pair in pairs
+    IF _values.ContainsKey(pair.Key) CONTINUE
+    SET _values[pair.Key] = pair.Value
+  END
+METHOD public int CountUntil(IReadOnlyList<TKey> keys, TKey stop)
+  NOTNULL keys
+  LET index = 0
+  WHILE index < keys.Count
+    IF EqualityComparer<TKey>.Default.Equals(keys[index], stop) BREAK
+    DO index++
+  END
+  RETURN index
+METHOD public TValue? Find(TKey key)
+  RETURN _values.TryGetValue(key, out var value) ? value : default

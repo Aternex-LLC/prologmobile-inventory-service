@@ -1,0 +1,6 @@
+FILE Examples/Records/InventoryLine.cs
+NAMESPACE Examples.Records
+RECORD public sealed InventoryLine(string Sku, decimal UnitPrice, int Quantity)
+PROP public decimal Total => UnitPrice * Quantity
+METHOD public bool IsInStock()
+  RETURN Quantity > 0

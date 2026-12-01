@@ -1,0 +1,4 @@
+FILE Examples/Generics/IReadRepository.cs
+NAMESPACE Examples.Generics
+INTERFACE public IReadRepository<out T> where T : class
+METHOD T? Find(int id)

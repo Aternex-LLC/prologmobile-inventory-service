@@ -1,0 +1,15 @@
+FILE Examples/Guards/Booking.cs
+USING Examples.Enums
+NAMESPACE Examples.Guards
+CLASS public sealed Booking
+FIELD private bool _disposed
+METHOD public static int Seats(int requested, int available, DeliveryOptions options, CancellationToken cancellationToken)
+  GUARD requested POSITIVE
+  GUARD available NOT ZERO
+  GUARD requested AT MOST available
+  GUARD options DEFINED
+  GUARD cancellationToken NOT CANCELLED
+  RETURN requested
+METHOD public void Close()
+  GUARD _disposed NOT DISPOSED
+  SET _disposed = true
