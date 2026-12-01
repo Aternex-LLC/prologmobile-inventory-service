@@ -1,0 +1,6 @@
+FILE src/Inventory.Mock/ValidFaultPagesAttribute.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Mock
+CLASS public sealed ValidFaultPagesAttribute : ValidationAttribute
+METHOD public override bool IsValid(object? value)
+  RETURN value is string pages && MockOptions.ValidFaultPages(pages)

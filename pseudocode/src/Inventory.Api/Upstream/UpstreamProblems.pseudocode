@@ -1,0 +1,20 @@
+FILE src/Inventory.Api/Upstream/UpstreamProblems.cs
+NAMESPACE Inventory.Api
+CLASS public static UpstreamProblems
+METHOD public static Problem For(UpstreamFailure failure)
+  RETURN failure switch
+    CASE UpstreamFailure.Unreachable => Problem.UpstreamUnreachable
+    CASE UpstreamFailure.TimedOut => Problem.UpstreamTimeout
+    CASE UpstreamFailure.Saturated => Problem.Saturated
+    CASE _ => throw new ArgumentOutOfRangeException(nameof(failure))
+  END
+EXAMPLE UpstreamProblems.For(UpstreamFailure.Unreachable) == Problem.UpstreamUnreachable
+EXAMPLE UpstreamProblems.For(UpstreamFailure.TimedOut) == Problem.UpstreamTimeout
+EXAMPLE UpstreamProblems.For(UpstreamFailure.Saturated) == Problem.Saturated
+FACT Every_upstream_failure_maps_to_its_expected_problem
+  LET cases = new (UpstreamFailure Failure, Problem Expected)[] { (UpstreamFailure.Unreachable, Problem.UpstreamUnreachable), (UpstreamFailure.TimedOut, Problem.UpstreamTimeout), (UpstreamFailure.Saturated, Problem.Saturated) }
+  EXPECT cases.Select(x => x.Failure).Order().SequenceEqual(Enum.GetValues<UpstreamFailure>().Order())
+  FOREACH item in cases
+    EXPECT UpstreamProblems.For(item.Failure) == item.Expected
+  END
+THROWS ArgumentOutOfRangeException UpstreamProblems.For((UpstreamFailure)99)

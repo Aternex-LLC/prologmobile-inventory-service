@@ -1,0 +1,456 @@
+FILE {{Folder}}/UpstreamOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE {{Ns}}
+CLASS public sealed UpstreamOptions
+CONST public string SectionName = "{{Section}}"
+ATTR Required
+PROP public Uri? BaseUrl { get; set; }
+ATTR Required
+PROP public string? ApiKey { get; set; }
+ATTR Required
+PROP public string ApiKeyHeader { get; set; } = "X-Api-Key"
+ATTR Range(10, 60000)
+PROP public int AttemptTimeoutMs { get; set; } = 5000
+ATTR Range(100, 600000)
+PROP public int TotalTimeoutMs { get; set; } = 30000
+ATTR Range(1, 10000)
+PROP public int RetryDelayMs { get; set; } = 200
+ATTR Range(1, 10)
+PROP public int MaxRetryAttempts { get; set; } = 3
+ATTR Range(2, 100000)
+PROP public int CircuitMinimumThroughput { get; set; } = 100
+ATTR Range(1, 10000)
+PROP public int ConcurrencyLimit { get; set; } = 1000
+ATTR Range(1024, 104857600)
+PROP public int MaxResponseBytes { get; set; } = 1048576
+EXAMPLE new UpstreamOptions().MaxResponseBytes == 1048576
+EXAMPLE UpstreamClientChecks.IsValid(UpstreamClientChecks.Options(100, 3000, 1000)) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxRetryAttempts = 11 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxResponseBytes = 100 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", AttemptTimeoutMs = 5 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/") }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", AttemptTimeoutMs = 9 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", AttemptTimeoutMs = 60001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", TotalTimeoutMs = 99 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", TotalTimeoutMs = 600001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", RetryDelayMs = 0 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", RetryDelayMs = 10001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxRetryAttempts = 0 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", CircuitMinimumThroughput = 1 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", CircuitMinimumThroughput = 100001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", ConcurrencyLimit = 0 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", ConcurrencyLimit = 10001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxResponseBytes = 1023 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxResponseBytes = 104857601 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { ApiKey = "k" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", ApiKeyHeader = "" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, AttemptTimeoutMs = 10 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, AttemptTimeoutMs = 60000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", AttemptTimeoutMs = 50, TotalTimeoutMs = 100 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", AttemptTimeoutMs = 50, TotalTimeoutMs = 600000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, RetryDelayMs = 1 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, RetryDelayMs = 10000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxRetryAttempts = 1 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxRetryAttempts = 10 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, CircuitMinimumThroughput = 2 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, CircuitMinimumThroughput = 100000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, ConcurrencyLimit = 1 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, ConcurrencyLimit = 10000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxResponseBytes = 1024 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxResponseBytes = 104857600 }) == true
+FILE {{Folder}}/UpstreamOptionsRules.cs
+NAMESPACE {{Ns}}
+CLASS public static UpstreamOptionsRules
+METHOD public static bool IsUsableBaseUrl(UpstreamOptions options)
+  GUARD options NOT NULL
+  RETURN options.BaseUrl is null || IsSafeBase(options.BaseUrl)
+METHOD private static bool IsSafeBase(Uri url)
+  RETURN url.IsAbsoluteUri && IsSecureScheme(url) && HasOnlyPath(url)
+METHOD private static bool IsSecureScheme(Uri url)
+  RETURN url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)
+METHOD private static bool HasOnlyPath(Uri url)
+  RETURN url.AbsolutePath.EndsWith('/') && url.Query.Length == 0 && url.Fragment.Length == 0 && url.UserInfo.Length == 0
+METHOD public static bool IsUsableHeader(UpstreamOptions options)
+  GUARD options NOT NULL
+  RETURN options.ApiKey is null || (IsUsableKey(options.ApiKey) && CanSend(options.ApiKeyHeader, options.ApiKey))
+METHOD private static bool IsUsableKey(string key)
+  RETURN !string.IsNullOrWhiteSpace(key) && key.All(c => c >= ' ' && c <= '~')
+METHOD private static bool CanSend(string name, string key)
+  TRY
+    USING probe = new HttpRequestMessage()
+    DO probe.Headers.Add(name, key)
+    RETURN true
+  CATCH ArgumentException
+    RETURN false
+  CATCH FormatException
+    RETURN false
+  CATCH InvalidOperationException
+    RETURN false
+  END
+METHOD public static bool HasCoherentTimeouts(UpstreamOptions options)
+  GUARD options NOT NULL
+  RETURN options.AttemptTimeoutMs < options.TotalTimeoutMs
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/v1/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/v1") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("relative/", UriKind.Relative) }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions()) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k" }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "café" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "a\tb" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = " !~" }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions()) == true
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "X Api Key" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "Content-Type" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "a\nb" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "abc", ApiKeyHeader = "Max-Forwards" }) == false
+THROWS ArgumentNullException UpstreamOptionsRules.IsUsableHeader(null!)
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("file:///srv/") }) == false
+THROWS ArgumentNullException UpstreamOptionsRules.IsUsableBaseUrl(null!)
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("http://127.0.0.1:5191/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("http://localhost:5191/") }) == true
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("http://api.example.test/") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://user:secret@api.example.test/") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/?key=1") }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableBaseUrl(new UpstreamOptions { BaseUrl = new Uri("https://api.example.test/#top") }) == false
+EXAMPLE UpstreamOptionsRules.HasCoherentTimeouts(new UpstreamOptions()) == true
+EXAMPLE UpstreamOptionsRules.HasCoherentTimeouts(new UpstreamOptions { AttemptTimeoutMs = 30000, TotalTimeoutMs = 30000 }) == false
+EXAMPLE UpstreamOptionsRules.HasCoherentTimeouts(new UpstreamOptions { AttemptTimeoutMs = 30001, TotalTimeoutMs = 30000 }) == false
+THROWS ArgumentNullException UpstreamOptionsRules.HasCoherentTimeouts(null!)
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "   " }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "" }) == false
+EXAMPLE UpstreamOptionsRules.IsUsableHeader(new UpstreamOptions { ApiKey = "k", ApiKeyHeader = "Content-Length" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://api.example.test/"), ApiKey = "k" }) == false
+FILE {{Folder}}/BufferingHandler.cs
+USING System.Net
+NAMESPACE {{Ns}}
+CLASS public sealed BufferingHandler : DelegatingHandler
+OPTIONS UpstreamOptions options
+METHOD protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+  LET response = await base.SendAsync(request, cancellationToken)
+  SET response.RequestMessage = request
+  TRY
+    AWAIT response.Content.LoadIntoBufferAsync(_options.MaxResponseBytes, cancellationToken)
+    RETURN response
+  CATCH
+    DO response.Dispose()
+    THROW
+  END
+THROWS ArgumentNullException new BufferingHandler(null!)
+FACT A_body_that_stalls_after_the_headers_times_out_the_attempt_and_is_retried
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler)
+  USING result = await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT result.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT A_body_cut_off_after_the_headers_is_retried
+  USING handler = new ScriptedHandler(UpstreamAnswers.CutOff(), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler)
+  USING result = await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT result.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT A_body_over_the_size_limit_is_dropped_and_ends_as_unreachable
+  LET body = new string(' ', 4000) + "{}"
+  USING handler = new ScriptedHandler(UpstreamAnswers.Text(body), UpstreamAnswers.Text(body), UpstreamAnswers.Text(body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_200_whose_body_stalls_on_every_attempt_ends_as_a_timeout
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled())
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_body_of_unknown_length_over_the_size_limit_is_dropped_and_ends_as_unreachable
+  LET body = new string(' ', 4000) + "{}"
+  USING handler = new ScriptedHandler(UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_body_cut_off_on_every_attempt_is_unreachable
+  USING handler = new ScriptedHandler(UpstreamAnswers.CutOff(), UpstreamAnswers.CutOff(), UpstreamAnswers.CutOff())
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FILE {{Folder}}/UpstreamClientServices.cs
+USING Microsoft.Extensions.Http.Resilience
+USING Microsoft.Extensions.DependencyInjection.Extensions
+USING Polly
+USING Microsoft.Extensions.Options
+NAMESPACE {{Ns}}
+CLASS public static UpstreamClientServices
+METHOD public static IHttpClientBuilder AddUpstreamClient<TClient, TImplementation>(IServiceCollection services)
+where TClient : class
+where TImplementation : class, TClient
+  DO services.AddOptions<UpstreamOptions>().BindConfiguration(UpstreamOptions.SectionName).ValidateDataAnnotations().Validate(UpstreamOptionsRules.IsUsableBaseUrl, "{{Section}}:BaseUrl must be an https URI ending in / (plain http only for this machine), with no user, query or fragment").Validate(UpstreamOptionsRules.IsUsableHeader, "{{Section}}:ApiKeyHeader must be a request header name and {{Section}}:ApiKey a single line").Validate(UpstreamOptionsRules.HasCoherentTimeouts, "{{Section}}:AttemptTimeoutMs must be below {{Section}}:TotalTimeoutMs").ValidateOnStart()
+  DO services.TryAddSingleton<TimeProvider>(TimeProvider.System)
+  LET client = services.AddHttpClient<TClient, TImplementation>(Configure)
+  DO client.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+  DO services.AddTransient<BudgetStartHandler>()
+  DO client.AddHttpMessageHandler<BudgetStartHandler>()
+  DO client.AddStandardResilienceHandler().Configure(Resilience)
+  DO services.AddTransient<BufferingHandler>()
+  DO client.AddHttpMessageHandler<BufferingHandler>()
+  RETURN client
+METHOD public static void Configure(IServiceProvider services, HttpClient client)
+  GUARD client NOT NULL
+  LET options = services.GetRequiredService<IOptions<UpstreamOptions>>().Value
+  SET client.BaseAddress = options.BaseUrl
+  DO client.DefaultRequestHeaders.Add(options.ApiKeyHeader, options.ApiKey)
+  SET client.Timeout = Timeout.InfiniteTimeSpan
+METHOD public static void Resilience(HttpStandardResilienceOptions resilience, IServiceProvider services)
+  GUARD resilience NOT NULL
+  LET options = services.GetRequiredService<IOptions<UpstreamOptions>>().Value
+  SET resilience.AttemptTimeout.Timeout = TimeSpan.FromMilliseconds(options.AttemptTimeoutMs)
+  SET resilience.TotalRequestTimeout.Timeout = TimeSpan.FromMilliseconds(options.TotalTimeoutMs)
+  SET resilience.Retry.MaxRetryAttempts = options.MaxRetryAttempts
+  SET resilience.Retry.Delay = TimeSpan.FromMilliseconds(options.RetryDelayMs)
+  SET resilience.Retry.MaxDelay = TimeSpan.FromMilliseconds(options.TotalTimeoutMs)
+  LET timeProvider = services.GetService<TimeProvider>() ?? TimeProvider.System
+  DO ConfigureRetryBudget(resilience, options, timeProvider)
+  SET resilience.Retry.DelayGenerator = args => new ValueTask<TimeSpan?>(RetryAfterDelay(args.Outcome.Result, timeProvider))
+  SET resilience.CircuitBreaker.SamplingDuration = TimeSpan.FromMilliseconds(Math.Max(30000, 2 * options.AttemptTimeoutMs))
+  SET resilience.CircuitBreaker.MinimumThroughput = options.CircuitMinimumThroughput
+  SET resilience.RateLimiter.DefaultRateLimiterOptions.PermitLimit = options.ConcurrencyLimit
+METHOD private static void ConfigureRetryBudget(HttpStandardResilienceOptions resilience, UpstreamOptions options, TimeProvider timeProvider)
+  LET shouldHandle = resilience.Retry.ShouldHandle
+  SET resilience.Retry.ShouldHandle = async args =>
+    LET delay = RetryAfterDelay(args.Outcome.Result, timeProvider)
+    LET request = args.Outcome.Result?.RequestMessage
+    IF ExceedsBudget(delay, request, resilience.Retry.MaxDelay, options, timeProvider)
+      RETURN false
+    END
+    RETURN await shouldHandle(args)
+  END
+METHOD public static bool ExceedsBudget(TimeSpan? delay, HttpRequestMessage? request, TimeSpan? maxDelay, UpstreamOptions options, TimeProvider timeProvider)
+  IF delay is not TimeSpan wait
+    RETURN false
+  END
+  IF maxDelay is TimeSpan max && wait > max
+    RETURN true
+  END
+  RETURN ExceedsRemaining(wait, request, options, timeProvider)
+METHOD private static bool ExceedsRemaining(TimeSpan wait, HttpRequestMessage? request, UpstreamOptions options, TimeProvider timeProvider)
+  RETURN request is not null && request.Options.TryGetValue(BudgetStartHandler.StartKey, out long start) && wait > TimeSpan.FromMilliseconds(options.TotalTimeoutMs) - timeProvider.GetElapsedTime(start)
+METHOD private static TimeSpan? RetryAfterDelay(HttpResponseMessage? response, TimeProvider timeProvider)
+  LET retryAfter = response?.Headers.RetryAfter
+  IF retryAfter is { Date: { } date }
+    LET delay = date - timeProvider.GetUtcNow()
+    RETURN TimeSpan.FromTicks(Math.Max(0, delay.Ticks))
+  END
+  RETURN retryAfter?.Delta
+THROWS ArgumentNullException UpstreamClientServices.Configure(new ServiceCollection().BuildServiceProvider(), null!)
+THROWS ArgumentNullException UpstreamClientServices.Resilience(null!, new ServiceCollection().BuildServiceProvider())
+FILE {{Folder}}/BudgetStartHandler.cs
+NAMESPACE {{Ns}}
+CLASS public sealed BudgetStartHandler : DelegatingHandler
+FIELD public static readonly HttpRequestOptionsKey<long> StartKey = new(nameof(BudgetStartHandler))
+FIELD private readonly TimeProvider _timeProvider
+CTOR public (TimeProvider timeProvider)
+  SET _timeProvider = timeProvider
+METHOD protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+  DO request.Options.Set(StartKey, _timeProvider.GetTimestamp())
+  RETURN base.SendAsync(request, cancellationToken)
+FACT A_typed_client_resolves_with_the_configured_address
+  LET app = UpstreamClientChecks.App()
+  EXPECT app.Services.GetRequiredService<{{Client}}>() is {{Implementation}}
+  LET client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient(typeof({{Client}}).Name)
+  EXPECT client.BaseAddress == new Uri("http://127.0.0.1:9/")
+  EXPECT client.Timeout == Timeout.InfiniteTimeSpan
+  DO await app.DisposeAsync()
+FACT The_primary_handler_neither_follows_redirects_nor_keeps_cookies
+  AWAIT USING app = UpstreamClientChecks.App()
+  LET HttpMessageHandler current = app.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(typeof({{Client}}).Name)
+  WHILE current is DelegatingHandler outer
+    SET current = outer.InnerHandler!
+  END
+  EXPECT current is SocketsHttpHandler { AllowAutoRedirect: false, UseCookies: false }
+FACT A_missing_api_key_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--{{Section}}:ApiKey=")
+  EXPECT AggregateException FROM await app.StartAsync()
+  DO await app.DisposeAsync()
+FACT A_base_url_without_a_trailing_slash_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--{{Section}}:BaseUrl=http://127.0.0.1:9/api")
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync())).ToString().Contains("{{Section}}:BaseUrl must be an https URI ending in /", StringComparison.Ordinal)
+  DO await app.DisposeAsync()
+FACT An_api_key_header_that_is_not_a_header_name_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--{{Section}}:ApiKeyHeader=Bad Header")
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync())).ToString().Contains("{{Section}}:ApiKeyHeader must be a request header name", StringComparison.Ordinal)
+  DO await app.DisposeAsync()
+FACT An_attempt_timeout_above_the_total_timeout_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--{{Section}}:AttemptTimeoutMs=40000")
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync())).ToString().Contains("{{Section}}:AttemptTimeoutMs must be below {{Section}}:TotalTimeoutMs", StringComparison.Ordinal)
+  DO await app.DisposeAsync()
+
+FACT Every_request_carries_the_configured_api_key_header
+  USING handler = new ScriptedHandler(UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 1048576, "X-Custom-Key")
+  USING response = await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT handler.Requests[0].Headers.GetValues("X-Custom-Key").Single() == UpstreamClientChecks.Key
+FACT A_201_body_over_the_size_limit_is_dropped
+  LET body = new string('x', 2049)
+  USING handler = new ScriptedHandler(UpstreamAnswers.StatusText(HttpStatusCode.Created, body), UpstreamAnswers.StatusText(HttpStatusCode.Created, body), UpstreamAnswers.StatusText(HttpStatusCode.Created, body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT A_dropped_oversized_body_is_disposed
+  LET contents = new[] { new TrackedContent(new string('x', 2049)), new TrackedContent(new string('x', 2049)), new TrackedContent(new string('x', 2049)) }
+  USING handler = new ScriptedHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = contents[0] }), _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = contents[1] }), _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = contents[2] }))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT handler.Used > 0
+  EXPECT contents.Take(handler.Used).All(content => content.Disposed)
+FACT A_body_exactly_at_the_size_limit_is_returned
+  USING handler = new ScriptedHandler(UpstreamAnswers.Text(new string('x', 2048)))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT (await response.Content.ReadAsStringAsync()).Length == 2048
+FACT An_unsized_200_body_one_byte_over_the_size_limit_is_dropped
+  LET body = new string('x', 2049)
+  USING handler = new ScriptedHandler(UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body))
+  USING client = UpstreamClientChecks.Client(handler, maxResponseBytes: 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_408_is_retried_and_the_next_response_is_returned
+  USING handler = new ScriptedHandler(UpstreamAnswers.StatusText(HttpStatusCode.RequestTimeout, "timed out"), UpstreamAnswers.Text("second response"))
+  USING client = UpstreamClientChecks.Client(handler)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT (await response.Content.ReadAsStringAsync()) == "second response"
+  EXPECT handler.Used == 2
+FACT A_201_stalled_body_obeys_the_attempt_timeout_with_default_completion
+  USING handler = new ScriptedHandler(UpstreamAnswers.StalledStatus(HttpStatusCode.Created), UpstreamAnswers.StalledStatus(HttpStatusCode.Created), UpstreamAnswers.StalledStatus(HttpStatusCode.Created))
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root, CancellationToken.None)
+
+FACT A_206_body_over_the_size_limit_is_dropped
+  LET body = new string('x', 2049)
+  USING handler = new ScriptedHandler(UpstreamAnswers.StatusText(HttpStatusCode.PartialContent, body), UpstreamAnswers.StatusText(HttpStatusCode.PartialContent, body), UpstreamAnswers.StatusText(HttpStatusCode.PartialContent, body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT A_401_stalled_body_obeys_the_attempt_timeout
+  USING handler = new ScriptedHandler(UpstreamAnswers.StalledStatus(HttpStatusCode.Unauthorized), UpstreamAnswers.StalledStatus(HttpStatusCode.Unauthorized), UpstreamAnswers.StalledStatus(HttpStatusCode.Unauthorized))
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT Caller_cancellation_while_the_body_stalls_is_not_retried
+  LET bodyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(bodyStarted))
+  USING client = UpstreamClientChecks.Client(handler, timeProvider: new FakeTimeProvider())
+  USING cancel = new CancellationTokenSource()
+  LET request = client.GetAsync(UpstreamClientChecks.Root, cancel.Token)
+  AWAIT bodyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5))
+  AWAIT cancel.CancelAsync()
+  LET error = await Record.ExceptionAsync(() => request.WaitAsync(TimeSpan.FromSeconds(5)))
+  EXPECT error is OperationCanceledException
+  EXPECT handler.Used == 1
+FACT A_request_that_never_succeeds_ends_at_the_total_timeout
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled())
+  USING client = UpstreamClientChecks.Client(handler, 100, 100)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT Budget_checks_accept_missing_request_and_max_delay
+  LET timeProvider = new FakeTimeProvider()
+  LET options = UpstreamClientChecks.Options(100, 1000, 1000)
+  EXPECT UpstreamClientServices.ExceedsBudget(TimeSpan.FromMilliseconds(1), null, null, options, timeProvider) == false
+  EXPECT UpstreamClientServices.ExceedsBudget(null, null, null, options, timeProvider) == false
+FACT A_wait_equal_to_the_remaining_budget_is_allowed_and_one_tick_more_is_not
+  LET timeProvider = new FakeTimeProvider()
+  LET options = UpstreamClientChecks.Options(100, 1000, 1000)
+  USING request = new HttpRequestMessage()
+  DO request.Options.Set(BudgetStartHandler.StartKey, timeProvider.GetTimestamp())
+  EXPECT UpstreamClientServices.ExceedsBudget(TimeSpan.FromMilliseconds(1000), request, null, options, timeProvider) == false
+  EXPECT UpstreamClientServices.ExceedsBudget(TimeSpan.FromMilliseconds(1000) + TimeSpan.FromTicks(1), request, null, options, timeProvider) == true
+FACT A_503_retry_after_exceeding_remaining_time_returns_immediately
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMilliseconds(981))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.DelayedUnavailable(timeProvider, retryAfter))
+  USING client = UpstreamClientChecks.Client(handler, totalTimeoutMs: 1000, timeProvider: timeProvider)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.ServiceUnavailable
+  EXPECT handler.Used == 1
+FACT Retry_after_just_inside_remaining_budget_is_waited
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMilliseconds(1000))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.Throttled(retryAfter), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler, totalTimeoutMs: 1001, timeProvider: timeProvider)
+  LET request = client.GetAsync(UpstreamClientChecks.Root)
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(999))
+  EXPECT request.IsCompleted == false
+  EXPECT handler.Used == 1
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(1))
+  USING response = await request.WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT Retry_after_just_outside_remaining_budget_returns_the_response
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMilliseconds(1001))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.Throttled(retryAfter))
+  USING client = UpstreamClientChecks.Client(handler, totalTimeoutMs: 1000, timeProvider: timeProvider)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.TooManyRequests
+  EXPECT handler.Used == 1
+FACT A_retry_after_delta_delays_the_second_attempt
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(1))
+  AWAIT UpstreamClientChecks.VerifyRetryDelayAsync(timeProvider, UpstreamRetryAnswers.Throttled(retryAfter))
+FACT A_retry_after_date_uses_the_registered_clock
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(timeProvider.GetUtcNow().AddSeconds(1))
+  AWAIT UpstreamClientChecks.VerifyRetryDelayAsync(timeProvider, UpstreamRetryAnswers.Throttled(retryAfter))
+FACT A_past_retry_after_date_retries_immediately
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(timeProvider.GetUtcNow().AddSeconds(-1))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.Throttled(retryAfter), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler, timeProvider: timeProvider)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT The_configured_retry_delay_uses_the_registered_clock
+  LET timeProvider = new FakeTimeProvider()
+  AWAIT UpstreamClientChecks.VerifyRetryDelayAsync(timeProvider, UpstreamAnswers.StatusText(HttpStatusCode.ServiceUnavailable, ""), fixedRetryDelayMs: 1000)
+FACT Resilience_options_can_be_configured_without_a_registered_clock
+  LET services = new ServiceCollection()
+  DO services.AddSingleton(Microsoft.Extensions.Options.Options.Create(UpstreamClientChecks.Options(100, 3000, 1000)))
+  USING provider = services.BuildServiceProvider()
+  LET resilience = new Microsoft.Extensions.Http.Resilience.HttpStandardResilienceOptions()
+  DO UpstreamClientServices.Resilience(resilience, provider)
+  EXPECT resilience.Retry.Delay == TimeSpan.FromMilliseconds(1)
+FILE {{Folder}}/UpstreamFailure.cs
+NAMESPACE {{Ns}}
+ENUM public UpstreamFailure : int
+VALUE Unreachable = 0
+VALUE TimedOut = 1
+VALUE Saturated = 2
+FILE {{Folder}}/UpstreamTransportErrors.cs
+USING Polly.CircuitBreaker
+USING Polly.RateLimiting
+USING Polly.Timeout
+NAMESPACE {{Ns}}
+CLASS public static UpstreamTransportErrors
+METHOD public static bool IsHandled(Exception error, CancellationToken cancellationToken)
+  GUARD error NOT NULL
+  RETURN error is HttpRequestException or BrokenCircuitException or TimeoutRejectedException or RateLimiterRejectedException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested
+METHOD public static UpstreamFailure Classify(Exception error)
+  GUARD error NOT NULL
+  RETURN error switch
+    CASE HttpRequestException or BrokenCircuitException => UpstreamFailure.Unreachable
+    CASE TimeoutRejectedException or OperationCanceledException => UpstreamFailure.TimedOut
+    CASE RateLimiterRejectedException => UpstreamFailure.Saturated
+    CASE _ => throw new ArgumentException("Unhandled transport exception.", nameof(error))
+  END
+THROWS ArgumentNullException UpstreamTransportErrors.IsHandled(null!, CancellationToken.None)
+THROWS ArgumentNullException UpstreamTransportErrors.Classify(null!)
+THROWS ArgumentException UpstreamTransportErrors.Classify(new InvalidOperationException())
+FACT Transport_errors_are_classified_without_http
+  EXPECT UpstreamTransportErrors.Classify(new HttpRequestException()) == UpstreamFailure.Unreachable
+  EXPECT UpstreamTransportErrors.Classify(new Polly.CircuitBreaker.BrokenCircuitException()) == UpstreamFailure.Unreachable
+  EXPECT UpstreamTransportErrors.Classify(new TimeoutRejectedException()) == UpstreamFailure.TimedOut
+  EXPECT UpstreamTransportErrors.Classify(new TaskCanceledException()) == UpstreamFailure.TimedOut
+  EXPECT UpstreamTransportErrors.Classify(new Polly.RateLimiting.RateLimiterRejectedException()) == UpstreamFailure.Saturated
+FACT Only_transport_failures_and_unrequested_cancellations_are_handled
+  EXPECT UpstreamTransportErrors.IsHandled(new HttpRequestException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new Polly.CircuitBreaker.BrokenCircuitException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new TimeoutRejectedException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new Polly.RateLimiting.RateLimiterRejectedException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new TaskCanceledException(), CancellationToken.None) == true
+  EXPECT UpstreamTransportErrors.IsHandled(new TaskCanceledException(), new CancellationToken(true)) == false
+  EXPECT UpstreamTransportErrors.IsHandled(new InvalidOperationException(), CancellationToken.None) == false

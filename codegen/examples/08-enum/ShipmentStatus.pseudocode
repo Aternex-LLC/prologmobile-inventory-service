@@ -1,0 +1,6 @@
+FILE Examples/Enums/ShipmentStatus.cs
+NAMESPACE Examples.Enums
+ENUM public ShipmentStatus
+VALUE Pending = 0
+VALUE Shipped = 1
+VALUE Delivered = 2

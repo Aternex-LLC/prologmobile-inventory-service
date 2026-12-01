@@ -1,0 +1,9 @@
+FILE Examples/LocalFunctions/Fibonacci.cs
+NAMESPACE Examples.LocalFunctions
+CLASS public static Fibonacci
+METHOD public static long Nth(int n)
+  GUARD n NOT NEGATIVE
+  RETURN Next(0, 1, n)
+  LOCAL static long Next(long previous, long current, int remaining)
+    RETURN remaining == 0 ? previous : Next(current, previous + current, remaining - 1)
+  END

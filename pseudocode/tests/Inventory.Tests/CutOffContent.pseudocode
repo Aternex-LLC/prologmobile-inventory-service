@@ -1,0 +1,9 @@
+FILE tests/Inventory.Tests/CutOffContent.cs
+USING System.Net
+NAMESPACE Inventory.Tests
+CLASS public sealed CutOffContent : HttpContent
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+  RETURN Task.FromException(new IOException("The connection was reset"))
+METHOD protected override bool TryComputeLength(out long length)
+  SET length = 0
+  RETURN false

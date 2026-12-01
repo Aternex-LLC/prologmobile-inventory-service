@@ -1,0 +1,9 @@
+FILE tests/Inventory.Tests/ApiCalls.cs
+NAMESPACE Inventory.Tests
+CLASS public static ApiCalls
+METHOD public static Task<HttpResponseMessage> InventoryAsync(Servers api)
+  RETURN GetPathAsync(api, InventoryEndpoint.Route)
+METHOD public static async Task<HttpResponseMessage> GetPathAsync(Servers app, string path)
+  USING cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  USING client = new HttpClient()
+  RETURN await client.GetAsync(new Uri(app.App.Urls.First() + path), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(35))

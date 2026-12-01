@@ -1,0 +1,5 @@
+FILE tests/Inventory.Tests/OverflowingMapper.cs
+NAMESPACE Inventory.Tests
+CLASS internal sealed OverflowingMapper : IResponseMapper
+METHOD public InventoryResponse Map(AggregateResult result)
+  THROW new OverflowException()

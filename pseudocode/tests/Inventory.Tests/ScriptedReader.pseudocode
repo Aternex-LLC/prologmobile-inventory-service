@@ -1,0 +1,15 @@
+FILE tests/Inventory.Tests/ScriptedReader.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed ScriptedReader : ISnapshotReader
+FIELD private readonly ReadResult _result
+FIELD private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously)
+CTOR public (ReadResult result, bool held = false)
+  SET _result = result
+  IF !held DO _gate.SetResult()
+PROP public int Calls { get; private set; }
+METHOD public void Release()
+  DO _gate.SetResult()
+METHOD public async Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+  SET Calls = Calls + 1
+  DO await _gate.Task.WaitAsync(cancellationToken)
+  RETURN _result

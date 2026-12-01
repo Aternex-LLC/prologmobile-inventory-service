@@ -1,0 +1,3 @@
+FILE Examples/Delegates/PriceChangedHandler.cs
+NAMESPACE Examples.Delegates
+DELEGATE public void PriceChangedHandler(string sku, decimal oldPrice, decimal newPrice)

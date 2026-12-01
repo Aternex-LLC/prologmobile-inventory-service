@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Domain/CollectResult.cs
+NAMESPACE Inventory.Api
+RECORD public abstract CollectResult
+CTOR private protected () : base()

@@ -1,0 +1,3 @@
+FILE tests/Inventory.Tests/UnknownPageResult.cs
+NAMESPACE Inventory.Api
+RECORD internal sealed UnknownPageResult : PageResult

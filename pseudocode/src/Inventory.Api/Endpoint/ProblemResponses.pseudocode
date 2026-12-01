@@ -1,0 +1,175 @@
+FILE src/Inventory.Api/Endpoint/ProblemResponses.cs
+NAMESPACE Inventory.Api
+CLASS public static ProblemResponses
+METHOD public static IResult Render(Problem problem)
+  LET definition = ProblemDefinitions.ValidDefinition(problem)
+  RETURN TypedResults.Problem(statusCode: definition.Status, title: definition.Title, extensions: new Dictionary<string, object?> { ["problem"] = definition.Code })
+METHOD public static int StatusFor(Problem problem)
+  RETURN ProblemDefinitions.StatusFor(problem)
+METHOD internal static bool HasContext(Problem problem)
+  RETURN ProblemDefinitions.HasContext(problem)
+FACT Every_defined_problem_maps_and_describes_consistently
+  FOREACH problem in Enum.GetValues<Problem>()
+    LET definition = ProblemDefinitions.ValidDefinition(problem)
+    LET result = (ProblemHttpResult)ProblemResponses.Render(problem)
+    EXPECT result.StatusCode == definition.Status
+    EXPECT result.ProblemDetails.Title == definition.Title
+    EXPECT result.ProblemDetails.Extensions["problem"] == (object?)problem.ToString()
+    EXPECT ProblemResponses.StatusFor(problem) == definition.Status
+    EXPECT ProblemResponses.HasContext(problem) == definition.HasContext
+    EXPECT ProblemDiagnostics.Describe(new CollectFailed(problem, 1, 2, 503)) == (definition.HasContext ? problem.ToString() + " at page 1, record 2, upstream status 503" : problem.ToString())
+  END
+FACT Undefined_problem_is_rejected_by_every_mapping_path
+  EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.ValidDefinition((Problem)999)
+  EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.StatusFor((Problem)999)
+  EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.HasContext((Problem)999)
+  EXPECT ArgumentOutOfRangeException FROM ProblemResponses.Render((Problem)999)
+  EXPECT ArgumentOutOfRangeException FROM ProblemResponses.StatusFor((Problem)999)
+  EXPECT ArgumentOutOfRangeException FROM ProblemResponses.HasContext((Problem)999)
+  EXPECT ArgumentOutOfRangeException FROM ProblemDiagnostics.Describe(new CollectFailed((Problem)999, 1, 2, 503))
+FACT Adjacent_undefined_problems_are_rejected_by_every_mapping_path
+  FOREACH problem in new[] { (Problem)0, (Problem)14 }
+    EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.ValidDefinition(problem)
+    EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.StatusFor(problem)
+    EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.HasContext(problem)
+    EXPECT ArgumentOutOfRangeException FROM ProblemResponses.Render(problem)
+    EXPECT ArgumentOutOfRangeException FROM ProblemResponses.StatusFor(problem)
+    EXPECT ArgumentOutOfRangeException FROM ProblemResponses.HasContext(problem)
+    EXPECT ArgumentOutOfRangeException FROM ProblemDiagnostics.Describe(new CollectFailed(problem, 1, 2, 503))
+  END
+FACT Numeric_boundary_problems_are_accepted
+  EXPECT ProblemDefinitions.ValidDefinition((Problem)1).Code == nameof(Problem.UpstreamStatus)
+  EXPECT ProblemDefinitions.ValidDefinition((Problem)13).Code == nameof(Problem.UnexpectedError)
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render((Problem)1)).StatusCode == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render((Problem)13)).StatusCode == 500
+  EXPECT ProblemResponses.StatusFor((Problem)1) == 502
+  EXPECT ProblemResponses.StatusFor((Problem)13) == 500
+  EXPECT ProblemResponses.HasContext((Problem)1) == true
+  EXPECT ProblemResponses.HasContext((Problem)13) == false
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed((Problem)1, 1, 2, 503)) == "UpstreamStatus at page 1, record 2, upstream status 503"
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed((Problem)13, 1, 2, 503)) == "UnexpectedError"
+FACT First_and_last_defined_problems_pass_the_guards
+  EXPECT ProblemResponses.HasContext(Problem.UpstreamStatus) == true
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamStatus)).StatusCode == 502
+  EXPECT ProblemResponses.StatusFor(Problem.UpstreamStatus) == 502
+  EXPECT ProblemResponses.HasContext(Problem.UnexpectedError) == false
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UnexpectedError)).StatusCode == 500
+  EXPECT ProblemResponses.StatusFor(Problem.UnexpectedError) == 500
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 1, 2, 503)) == "UpstreamStatus at page 1, record 2, upstream status 503"
+FACT Problem_titles_distinguish_upstream_failures_capacity_and_timeouts
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.BadBody)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.Saturated)).ProblemDetails.Title == "The inventory service is at capacity"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamTimeout)).ProblemDetails.Title == "The inventory request timed out"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.SnapshotTimeout)).ProblemDetails.Title == "The inventory request timed out"
+FACT A_problem_response_carries_only_the_problem_code
+  LET result = (ProblemHttpResult)ProblemResponses.Render(Problem.ConflictingRecord)
+  EXPECT result.StatusCode == 502
+  EXPECT result.ProblemDetails.Extensions.Keys.ToArray().SequenceEqual(new[] { "problem" }) == true
+  EXPECT result.ProblemDetails.Extensions["problem"] == (object?)"ConflictingRecord"
+  EXPECT result.ProblemDetails.Detail == null
+FACT Page_record_and_count_mismatches_render_their_status_and_code
+  EXPECT ProblemResponses.StatusFor(Problem.PageMismatch) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.PageMismatch)).StatusCode == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.PageMismatch)).ProblemDetails.Extensions["problem"] == (object?)"PageMismatch"
+  EXPECT ProblemResponses.StatusFor(Problem.InvalidRecord) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.InvalidRecord)).StatusCode == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.InvalidRecord)).ProblemDetails.Extensions["problem"] == (object?)"InvalidRecord"
+  EXPECT ProblemResponses.StatusFor(Problem.CountMismatch) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.CountMismatch)).StatusCode == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.CountMismatch)).ProblemDetails.Extensions["problem"] == (object?)"CountMismatch"
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.PageMismatch, 3, 0, 0)) == "PageMismatch at page 3"
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.InvalidRecord, 3, 17, 0)) == "InvalidRecord at page 3, record 17"
+  EXPECT ProblemResponses.StatusFor(Problem.ConflictingRecord) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.ConflictingRecord)).StatusCode == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.ConflictingRecord)).ProblemDetails.Extensions["problem"] == (object?)"ConflictingRecord"
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.ConflictingRecord, 3, 17, 0)) == "ConflictingRecord at page 3, record 17"
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.CountMismatch, 3, 0, 0)) == "CountMismatch at page 3"
+  EXPECT ProblemResponses.StatusFor(Problem.TooManyPages) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.TooManyPages)).StatusCode == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.TooManyPages)).ProblemDetails.Extensions["problem"] == (object?)"TooManyPages"
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.TooManyPages, 1, 0, 0)) == "TooManyPages at page 1"
+FACT Every_problem_definition_has_its_expected_status_code_and_context
+  EXPECT ProblemResponses.StatusFor(Problem.UpstreamStatus) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamStatus)).ProblemDetails.Extensions["problem"] == (object?)"UpstreamStatus"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamStatus)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.UpstreamStatus) == true
+  EXPECT ProblemResponses.StatusFor(Problem.UpstreamUnreachable) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamUnreachable)).ProblemDetails.Extensions["problem"] == (object?)"UpstreamUnreachable"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamUnreachable)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.UpstreamUnreachable) == true
+  EXPECT ProblemResponses.StatusFor(Problem.UpstreamTimeout) == 504
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamTimeout)).ProblemDetails.Extensions["problem"] == (object?)"UpstreamTimeout"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.UpstreamTimeout)).ProblemDetails.Title == "The inventory request timed out"
+  EXPECT ProblemResponses.HasContext(Problem.UpstreamTimeout) == true
+  EXPECT ProblemResponses.StatusFor(Problem.BadBody) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.BadBody)).ProblemDetails.Extensions["problem"] == (object?)"BadBody"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.BadBody)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.BadBody) == true
+  EXPECT ProblemResponses.StatusFor(Problem.PageMismatch) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.PageMismatch)).ProblemDetails.Extensions["problem"] == (object?)"PageMismatch"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.PageMismatch)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.PageMismatch) == true
+  EXPECT ProblemResponses.StatusFor(Problem.InvalidRecord) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.InvalidRecord)).ProblemDetails.Extensions["problem"] == (object?)"InvalidRecord"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.InvalidRecord)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.InvalidRecord) == true
+  EXPECT ProblemResponses.StatusFor(Problem.ConflictingRecord) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.ConflictingRecord)).ProblemDetails.Extensions["problem"] == (object?)"ConflictingRecord"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.ConflictingRecord)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.ConflictingRecord) == true
+  EXPECT ProblemResponses.StatusFor(Problem.CountMismatch) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.CountMismatch)).ProblemDetails.Extensions["problem"] == (object?)"CountMismatch"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.CountMismatch)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.CountMismatch) == true
+  EXPECT ProblemResponses.StatusFor(Problem.ValueOverflow) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.ValueOverflow)).ProblemDetails.Extensions["problem"] == (object?)"ValueOverflow"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.ValueOverflow)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.ValueOverflow) == false
+  EXPECT ProblemResponses.StatusFor(Problem.Saturated) == 503
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.Saturated)).ProblemDetails.Extensions["problem"] == (object?)"Saturated"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.Saturated)).ProblemDetails.Title == "The inventory service is at capacity"
+  EXPECT ProblemResponses.HasContext(Problem.Saturated) == true
+  EXPECT ProblemResponses.StatusFor(Problem.TooManyPages) == 502
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.TooManyPages)).ProblemDetails.Extensions["problem"] == (object?)"TooManyPages"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.TooManyPages)).ProblemDetails.Title == "The inventory could not be read completely"
+  EXPECT ProblemResponses.HasContext(Problem.TooManyPages) == true
+  EXPECT ProblemResponses.StatusFor(Problem.SnapshotTimeout) == 504
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.SnapshotTimeout)).ProblemDetails.Extensions["problem"] == (object?)"SnapshotTimeout"
+  EXPECT ((ProblemHttpResult)ProblemResponses.Render(Problem.SnapshotTimeout)).ProblemDetails.Title == "The inventory request timed out"
+  EXPECT ProblemResponses.HasContext(Problem.SnapshotTimeout) == false
+FACT Unexpected_error_definition_has_its_expected_status_code_title_and_context
+  LET result = (ProblemHttpResult)ProblemResponses.Render(Problem.UnexpectedError)
+  EXPECT result.StatusCode == 500
+  EXPECT ProblemResponses.StatusFor(Problem.UnexpectedError) == 500
+  EXPECT result.ProblemDetails.Extensions["problem"] == (object?)"UnexpectedError"
+  EXPECT result.ProblemDetails.Title == "An error occurred while processing your request."
+  EXPECT ProblemResponses.HasContext(Problem.UnexpectedError) == false
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.UnexpectedError, 1, 1, 1)) == "UnexpectedError"
+FACT Invalid_problem_codes_are_rejected_by_the_context_lookup
+  EXPECT ArgumentOutOfRangeException FROM ProblemResponses.HasContext((Problem)999)
+FACT Missing_problem_is_rejected_by_the_context_lookup
+  EXPECT ArgumentOutOfRangeException FROM ProblemResponses.HasContext((Problem)0)
+THROWS ArgumentOutOfRangeException ProblemResponses.Render((Problem)999)
+THROWS ArgumentOutOfRangeException ProblemResponses.Render((Problem)0)
+THROWS ArgumentOutOfRangeException ProblemResponses.StatusFor((Problem)999)
+THROWS ArgumentOutOfRangeException ProblemResponses.StatusFor((Problem)0)
+EXAMPLE ProblemResponses.StatusFor(Problem.BadBody) == 502
+EXAMPLE ProblemResponses.StatusFor(Problem.Saturated) == 503
+EXAMPLE ProblemResponses.StatusFor(Problem.UpstreamTimeout) == 504
+EXAMPLE ProblemResponses.StatusFor(Problem.SnapshotTimeout) == 504
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 4, 0, 500)) == "UpstreamStatus at page 4, upstream status 500"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.ConflictingRecord, 2, 17, 0)) == "ConflictingRecord at page 2, record 17"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.ValueOverflow, 0, 0, 0)) == "ValueOverflow"
+FACT Context_flag_controls_whether_page_record_and_status_are_described
+  EXPECT ProblemResponses.HasContext(Problem.ValueOverflow) == false
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.ValueOverflow, 1, 1, 1)) == "ValueOverflow"
+  EXPECT ProblemResponses.HasContext(Problem.SnapshotTimeout) == false
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.SnapshotTimeout, 1, 1, 1)) == "SnapshotTimeout"
+  EXPECT ProblemResponses.HasContext(Problem.UpstreamStatus) == true
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 1, 1, 1)) == "UpstreamStatus at page 1, record 1, upstream status 1"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 1, 0, 0)) == "UpstreamStatus at page 1"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 0, 1, 0)) == "UpstreamStatus, record 1"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 0, 0, 1)) == "UpstreamStatus, upstream status 1"
+THROWS ArgumentNullException ProblemDiagnostics.Describe(null!)
+THROWS ArgumentOutOfRangeException ProblemDiagnostics.Describe(new CollectFailed((Problem)999, 0, 0, 0))
+THROWS ArgumentOutOfRangeException ProblemDiagnostics.Describe(new CollectFailed((Problem)0, 0, 0, 0))

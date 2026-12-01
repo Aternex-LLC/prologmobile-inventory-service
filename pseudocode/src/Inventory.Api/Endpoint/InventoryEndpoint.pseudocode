@@ -1,0 +1,201 @@
+FILE src/Inventory.Api/Endpoint/InventoryEndpoint.cs
+NAMESPACE Inventory.Api
+CLASS public sealed partial InventoryEndpoint
+CONST public string Route = "/inventory/categories"
+EXAMPLE InventoryEndpoint.Route == "/inventory/categories"
+LOGGER
+INJECT ISnapshotSource source
+METHOD public async Task<IResult> HandleAsync(CancellationToken cancellationToken)
+  RETURN Answer(await _source.GetAsync(cancellationToken))
+METHOD private IResult Answer(ReadResult result)
+  IF result is { Snapshot: not null } RETURN TypedResults.Ok(result.Snapshot)
+  IF result is { Failure: not null } RETURN Fail(result.Failure)
+  RETURN Fail(new CollectFailed(Problem.UnexpectedError, 0, 0, 0))
+METHOD private IResult Fail(CollectFailed failed)
+  LET hasContext = ProblemResponses.HasContext(failed.Problem)
+  LET fields = new KeyValuePair<string, object?>[] { new("Problem", failed.Problem), new("Page", ContextValue(hasContext, failed.Page)), new("RecordId", ContextValue(hasContext, failed.RecordId)), new("UpstreamStatus", ContextValue(hasContext, failed.Status)), new("Transport", failed.Transport) }
+  DO _logger.Log(LogLevel.Warning, new EventId(), fields, null, (state, error) => "The inventory could not be collected: " + ProblemDiagnostics.Describe(failed) + (string.IsNullOrEmpty(failed.Transport) ? "" : $", transport {failed.Transport}"))
+  RETURN ProblemResponses.Render(failed.Problem)
+METHOD private static int? ContextValue(bool hasContext, int value)
+  IF !hasContext RETURN null
+  RETURN value > 0 ? value : null
+FACT Failure_log_reports_absent_context_and_transport_message
+  LET logger = new ListLogger<InventoryEndpoint>()
+  USING gate = new RefreshGate()
+  LET result = await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.UpstreamUnreachable, 0, 0, 0, "socket")), gate, logger: logger).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET fields = logger.States.Single().ToDictionary(pair => pair.Key, pair => pair.Value)
+  EXPECT fields["Page"] == null
+  EXPECT fields["RecordId"] == null
+  EXPECT fields["UpstreamStatus"] == null
+  EXPECT fields["Transport"] == (object?)"socket"
+  EXPECT logger.Messages.Single() == "The inventory could not be collected: UpstreamUnreachable, transport socket"
+  EXPECT result is ProblemHttpResult
+FACT An_empty_source_result_returns_a_controlled_problem
+  LET endpoint = new InventoryEndpoint(new ListLogger<InventoryEndpoint>(), new EmptySnapshotSource())
+  LET result = (ProblemHttpResult)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result.StatusCode == 500
+  EXPECT result.ProblemDetails.Extensions["problem"] == (object?)"UnexpectedError"
+FACT A_null_source_result_returns_a_controlled_problem
+  LET endpoint = new InventoryEndpoint(new ListLogger<InventoryEndpoint>(), new EmptySnapshotSource(true))
+  LET result = (ProblemHttpResult)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result.StatusCode == 500
+  EXPECT result.ProblemDetails.Extensions["problem"] == (object?)"UnexpectedError"
+FACT A_complete_dataset_is_summarized_by_category
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(new FixedCollector(new Collected([Sample.Item(1, "Tools", 2m, 3), Sample.Item(2, "Books", 1m, 0)])), gate)
+  LET result = await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT ((Ok<InventoryResponse>)result).Value!.Categories.Single().TotalInventoryValueDisplay == "$6.00"
+FACT A_complete_dataset_groups_multiple_records_into_named_category_summaries
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(new FixedCollector(new Collected([Sample.Item(1, "TOOLS", 2m, 3), Sample.Item(2, "BOOKS", 4m, 2), Sample.Item(3, "TOOLS", 5m, 2)])), gate)
+  LET result = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET categories = result.Value!.Categories
+  EXPECT categories.Select(category => category.Category).ToArray() == new[] { "BOOKS", "TOOLS" }
+  EXPECT categories.Select(category => category.TotalInventoryValue).ToArray() == new[] { 8m, 16m }
+  EXPECT categories.Select(category => category.AvailableRecordCount).ToArray() == new[] { 1, 2 }
+  EXPECT categories[0].Items.Select(item => item.Id).ToArray() == new[] { 2 }
+  EXPECT categories[1].Items.Select(item => item.Id).ToArray() == new[] { 1, 3 }
+FACT A_three_decimal_source_price_is_displayed_at_three_places_by_the_endpoint
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(new FixedCollector(new Collected([Sample.Item(1, "Tools", 3.595m, 2)])), gate)
+  LET result = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET category = result.Value!.Categories.Single()
+  EXPECT category.TotalInventoryValueDisplay == "$7.190"
+  EXPECT category.Items.Single().PriceDisplay == "$3.595"
+FACT A_total_too_large_to_represent_is_a_502_problem
+  USING gate = new RefreshGate()
+  LET result = (ProblemHttpResult)await Endpoints.Create(new FixedCollector(new Collected([Sample.Item(1, "Tools", decimal.MaxValue, 2)])), gate).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result.StatusCode == 502
+  EXPECT result.ProblemDetails.Extensions["problem"] == (object?)"ValueOverflow"
+FACT An_overflow_log_has_no_page_record_or_upstream_status
+  LET logger = new ListLogger<InventoryEndpoint>()
+  USING gate = new RefreshGate()
+  LET result = (ProblemHttpResult)await Endpoints.Create(new FixedCollector(new Collected([Sample.Item(1, "Tools", decimal.MaxValue, 2)])), gate, logger: logger).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET fields = logger.States.Single().ToDictionary(pair => pair.Key, pair => pair.Value)
+  EXPECT fields["Problem"] == (object?)Problem.ValueOverflow
+  EXPECT fields["Page"] == null
+  EXPECT fields["RecordId"] == null
+  EXPECT fields["UpstreamStatus"] == null
+  EXPECT logger.Messages.Single() == "The inventory could not be collected: ValueOverflow"
+  EXPECT result.StatusCode == 502
+FACT A_snapshot_timeout_log_has_no_page_record_or_upstream_status
+  LET logger = new ListLogger<InventoryEndpoint>()
+  USING gate = new RefreshGate()
+  LET result = (ProblemHttpResult)await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0)), gate, logger: logger).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET fields = logger.States.Single().ToDictionary(pair => pair.Key, pair => pair.Value)
+  EXPECT fields["Problem"] == (object?)Problem.SnapshotTimeout
+  EXPECT fields["Page"] == null
+  EXPECT fields["RecordId"] == null
+  EXPECT fields["UpstreamStatus"] == null
+  EXPECT logger.Messages.Single() == "The inventory could not be collected: SnapshotTimeout"
+  EXPECT result.StatusCode == 504
+FACT A_saturated_client_is_a_503_problem
+  USING gate = new RefreshGate()
+  LET result = await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.Saturated, 1, 0, 0)), gate).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT ((ProblemHttpResult)result).StatusCode == 503
+FACT A_timeout_is_a_504_problem
+  USING gate = new RefreshGate()
+  LET result = await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.UpstreamTimeout, 3, 0, 0)), gate).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT ((ProblemHttpResult)result).StatusCode == 504
+FACT A_failure_is_answered_with_the_code_only_and_logged_in_full
+  LET logger = new ListLogger<InventoryEndpoint>()
+  USING gate = new RefreshGate()
+  LET result = (ProblemHttpResult)await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.ConflictingRecord, 2, 17, 0)), gate, logger: logger).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result.StatusCode == 502
+  EXPECT result.ProblemDetails.Extensions.Keys.ToArray().SequenceEqual(new[] { "problem" }) == true
+  EXPECT logger.Messages.Single() == "The inventory could not be collected: ConflictingRecord at page 2, record 17"
+FACT Non_contextual_failures_omit_even_positive_context_fields
+  LET logger = new ListLogger<InventoryEndpoint>()
+  USING gate = new RefreshGate()
+  LET result = await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.ValueOverflow, 4, 9, 503)), gate, logger: logger).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET fields = logger.States.Single().ToDictionary(pair => pair.Key, pair => pair.Value)
+  EXPECT fields["Page"] == null
+  EXPECT fields["RecordId"] == null
+  EXPECT fields["UpstreamStatus"] == null
+  EXPECT result is ProblemHttpResult
+FACT A_failure_log_carries_structured_fields
+  LET logger = new ListLogger<InventoryEndpoint>()
+  USING gate = new RefreshGate()
+  LET result = await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.UpstreamUnreachable, 4, 9, 503, "HttpRequestException")), gate, logger: logger).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET fields = logger.States.Single().ToDictionary(pair => pair.Key, pair => pair.Value)
+  EXPECT fields["Problem"] == (object?)Problem.UpstreamUnreachable
+  EXPECT fields["Page"] == (object?)4
+  EXPECT fields["RecordId"] == (object?)9
+  EXPECT fields["UpstreamStatus"] == (object?)503
+  EXPECT fields["Transport"] == (object?)"HttpRequestException"
+  EXPECT ((ProblemHttpResult)result).ProblemDetails.Extensions.Keys.ToArray().SequenceEqual(new[] { "problem" }) == true
+FACT A_snapshot_past_its_deadline_is_a_504
+  LET time = new FakeTimeProvider()
+  USING gate = new RefreshGate()
+  LET source = new SnapshotSource(Endpoints.Reader(new WaitingCollector()), SnapshotChecks.Cache(time, 0), gate, SnapshotChecks.Deadline(time, 90000))
+  LET pending = Task.Run(() => new InventoryEndpoint(new ListLogger<InventoryEndpoint>(), source).HandleAsync(CancellationToken.None))
+  EXPECT TimeoutException FROM await pending.WaitAsync(TimeSpan.FromMilliseconds(100))
+  DO time.Advance(TimeSpan.FromSeconds(89))
+  EXPECT pending.IsCompleted == false
+  DO time.Advance(TimeSpan.FromSeconds(1))
+  LET result = (ProblemHttpResult)await pending.WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result.StatusCode == 504
+  EXPECT result.ProblemDetails.Extensions["problem"] == (object?)"SnapshotTimeout"
+FACT Program_forwards_the_callers_cancellation_to_the_endpoint
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(new WaitingCollector(), gate)
+  LET error = await Record.ExceptionAsync(() => Inventory.Api.Program.HandleAsync(endpoint, new CancellationToken(true)).WaitAsync(TimeSpan.FromSeconds(5)))
+  EXPECT error is OperationCanceledException
+FACT The_callers_cancellation_is_not_reported_as_a_timeout
+  USING gate = new RefreshGate()
+  LET error = await Record.ExceptionAsync(() => Endpoints.Create(new WaitingCollector(), gate).HandleAsync(new CancellationToken(true)).WaitAsync(TimeSpan.FromSeconds(5)))
+  EXPECT error is OperationCanceledException
+FACT A_second_request_within_the_cache_window_is_answered_without_collecting
+  LET time = new FakeTimeProvider()
+  LET collector = new FixedCollector(new Collected([Sample.Item(1, "Tools", 2m, 3)]))
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(collector, gate, time, cacheSeconds: 45)
+  LET first = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  LET second = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT collector.Calls == 1
+  EXPECT ReferenceEquals(first.Value, second.Value)
+  EXPECT second.Value!.Categories.Single().TotalInventoryValue == 6m
+FACT Cache_is_used_at_44_seconds_and_refreshed_at_45_seconds
+  LET time = new FakeTimeProvider()
+  LET collector = new FixedCollector(new Collected([Sample.Item(1, "Tools", 2m, 3)]))
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(collector, gate, time, cacheSeconds: 45)
+  LET first = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  DO time.Advance(TimeSpan.FromSeconds(44))
+  LET cached = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT collector.Calls == 1
+  EXPECT ReferenceEquals(first.Value, cached.Value)
+  DO time.Advance(TimeSpan.FromSeconds(1))
+  LET refreshed = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT collector.Calls == 2
+  EXPECT ReferenceEquals(first.Value, refreshed.Value) == false
+  EXPECT refreshed.Value!.Categories.Single().TotalInventoryValue == 6m
+FACT Cache_is_refreshed_after_45_seconds
+  LET time = new FakeTimeProvider()
+  LET collector = new FixedCollector(new Collected([Sample.Item(1, "Tools", 2m, 3)]))
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(collector, gate, time, cacheSeconds: 45)
+  LET first = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  DO time.Advance(TimeSpan.FromSeconds(46))
+  LET refreshed = (Ok<InventoryResponse>)await endpoint.HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT collector.Calls == 2
+  EXPECT ReferenceEquals(first.Value, refreshed.Value) == false
+  EXPECT refreshed.Value!.Categories.Single().TotalInventoryValue == 6m
+FACT Constructor_accepts_non_null_logger_and_source
+  USING gate = new RefreshGate()
+  LET logger = new ListLogger<InventoryEndpoint>()
+  LET source = SnapshotChecks.Source(Endpoints.Reader(new FixedCollector(new Collected([]))), TimeProvider.System, 0, gate)
+  EXPECT new InventoryEndpoint(logger, source) is not null
+FACT Constructor_rejects_a_null_logger
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(Endpoints.Reader(new FixedCollector(new Collected([]))), TimeProvider.System, 0, gate)
+  EXPECT ArgumentNullException FROM new InventoryEndpoint(null!, source)
+THROWS ArgumentNullException new InventoryEndpoint(new ListLogger<InventoryEndpoint>(), null!)
+FACT Endpoint_failure_is_a_warning_without_an_exception
+  LET logger = new ListLogger<InventoryEndpoint>()
+  USING gate = new RefreshGate()
+  LET result = (ProblemHttpResult)await Endpoints.Create(new FixedCollector(new CollectFailed(Problem.ConflictingRecord, 2, 17, 0)), gate, logger: logger).HandleAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result.StatusCode == 502
+  EXPECT result.ProblemDetails.Extensions["problem"] == (object?)"ConflictingRecord"
+  EXPECT logger.Levels.Single() == LogLevel.Warning
+  EXPECT logger.Exceptions.Single() == null

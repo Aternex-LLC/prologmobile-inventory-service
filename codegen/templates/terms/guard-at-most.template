@@ -1,0 +1,1 @@
+ArgumentOutOfRangeException.ThrowIfGreaterThan({{value}}, {{limit}});

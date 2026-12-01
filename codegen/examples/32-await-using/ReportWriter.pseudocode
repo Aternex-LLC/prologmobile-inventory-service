@@ -1,0 +1,14 @@
+FILE Examples/Disposal/ReportWriter.cs
+USING System.Text
+NAMESPACE Examples.Disposal
+CLASS public sealed ReportWriter : IAsyncDisposable
+INJECT Stream stream
+METHOD public static async Task WriteToFileAsync(string path, string text, CancellationToken cancellationToken)
+  AWAIT USING file = File.Create(path)
+  AWAIT USING writer = new ReportWriter(file)
+  AWAIT writer.WriteAsync(text, cancellationToken)
+METHOD public async Task WriteAsync(string text, CancellationToken cancellationToken)
+  LET bytes = Encoding.UTF8.GetBytes(text)
+  AWAIT _stream.WriteAsync(bytes, cancellationToken)
+METHOD public ValueTask DisposeAsync()
+  RETURN _stream.DisposeAsync()

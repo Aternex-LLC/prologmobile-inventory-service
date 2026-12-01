@@ -1,0 +1,40 @@
+FILE src/Inventory.Api/Endpoint/ProblemDefinitions.cs
+NAMESPACE Inventory.Api
+CLASS internal static ProblemDefinitions
+CONST private string UpstreamFailureTitle = "The inventory could not be read completely"
+METHOD internal static int StatusFor(Problem problem)
+  RETURN ValidDefinition(problem).Status
+METHOD internal static bool HasContext(Problem problem)
+  RETURN ValidDefinition(problem).HasContext
+METHOD internal static (int Status, string Code, string Title, bool HasContext) ValidDefinition(Problem problem)
+  GUARD problem DEFINED
+  RETURN DefinitionFor(problem)
+METHOD private static (int Status, string Code, string Title, bool HasContext) DefinitionFor(Problem problem)
+  RETURN problem switch
+    CASE Problem.UpstreamStatus => (502, nameof(Problem.UpstreamStatus), UpstreamFailureTitle, true)
+    CASE Problem.UpstreamUnreachable => (502, nameof(Problem.UpstreamUnreachable), UpstreamFailureTitle, true)
+    CASE Problem.UpstreamTimeout => (504, nameof(Problem.UpstreamTimeout), "The inventory request timed out", true)
+    CASE Problem.BadBody => (502, nameof(Problem.BadBody), UpstreamFailureTitle, true)
+    CASE Problem.PageMismatch => (502, nameof(Problem.PageMismatch), UpstreamFailureTitle, true)
+    CASE Problem.InvalidRecord => (502, nameof(Problem.InvalidRecord), UpstreamFailureTitle, true)
+    CASE Problem.ConflictingRecord => (502, nameof(Problem.ConflictingRecord), UpstreamFailureTitle, true)
+    CASE Problem.CountMismatch => (502, nameof(Problem.CountMismatch), UpstreamFailureTitle, true)
+    CASE Problem.ValueOverflow => (502, nameof(Problem.ValueOverflow), UpstreamFailureTitle, false)
+    CASE Problem.Saturated => (503, nameof(Problem.Saturated), "The inventory service is at capacity", true)
+    CASE Problem.TooManyPages => (502, nameof(Problem.TooManyPages), UpstreamFailureTitle, true)
+    CASE Problem.SnapshotTimeout => (504, nameof(Problem.SnapshotTimeout), "The inventory request timed out", false)
+    CASE _ => (500, nameof(Problem.UnexpectedError), "An error occurred while processing your request.", false)
+  END
+FACT Valid_definition_accepts_defined_boundaries_and_rejects_adjacent_values
+  EXPECT ProblemDefinitions.ValidDefinition(Problem.UpstreamStatus).Code == nameof(Problem.UpstreamStatus)
+  EXPECT ProblemDefinitions.ValidDefinition(Problem.UnexpectedError).Code == nameof(Problem.UnexpectedError)
+  EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.ValidDefinition((Problem)((int)Problem.UpstreamStatus - 1))
+  EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.ValidDefinition((Problem)((int)Problem.UnexpectedError + 1))
+FACT Every_defined_problem_has_a_definition
+  FOREACH problem in Enum.GetValues<Problem>()
+    EXPECT ProblemDefinitions.ValidDefinition(problem).Code == problem.ToString()
+    EXPECT ProblemDefinitions.ValidDefinition(problem).Status == ProblemDefinitions.StatusFor(problem)
+  END
+FACT The_highest_defined_problem_uses_the_fallback_and_undefined_values_are_rejected
+  EXPECT ProblemDefinitions.ValidDefinition(Problem.UnexpectedError) == (500, nameof(Problem.UnexpectedError), "An error occurred while processing your request.", false)
+  EXPECT ArgumentOutOfRangeException FROM ProblemDefinitions.ValidDefinition((Problem)int.MaxValue)

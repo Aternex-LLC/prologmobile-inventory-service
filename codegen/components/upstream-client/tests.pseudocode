@@ -1,0 +1,126 @@
+FILE {{TestsFolder}}/ScriptedHandler.cs
+NAMESPACE {{TestsNs}}
+CLASS public sealed ScriptedHandler : HttpMessageHandler
+FIELD private readonly Queue<Func<CancellationToken, Task<HttpResponseMessage>>> _answers
+CTOR public (params Func<CancellationToken, Task<HttpResponseMessage>>[] answers)
+  SET _answers = new Queue<Func<CancellationToken, Task<HttpResponseMessage>>>(answers)
+PROP public List<HttpRequestMessage> Requests { get; } = []
+PROP public int Used => Requests.Count
+METHOD protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+  DO cancellationToken.ThrowIfCancellationRequested()
+  DO Requests.Add(request)
+  RETURN _answers.Dequeue()(cancellationToken)
+FILE {{TestsFolder}}/StalledContent.cs
+USING System.Net
+NAMESPACE {{TestsNs}}
+CLASS public sealed StalledContent : HttpContent
+FIELD private readonly TaskCompletionSource? _bodyStarted
+CTOR public (TaskCompletionSource? bodyStarted = null)
+  SET _bodyStarted = bodyStarted
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+  RETURN SerializeToStreamAsync(stream, context, CancellationToken.None)
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+  DO _bodyStarted?.TrySetResult()
+  RETURN Task.Delay(Timeout.Infinite, cancellationToken)
+METHOD protected override bool TryComputeLength(out long length)
+  SET length = 0
+  RETURN false
+FILE {{TestsFolder}}/CutOffContent.cs
+USING System.Net
+NAMESPACE {{TestsNs}}
+CLASS public sealed CutOffContent : HttpContent
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+  RETURN Task.FromException(new IOException("The connection was reset"))
+METHOD protected override bool TryComputeLength(out long length)
+  SET length = 0
+  RETURN false
+FILE {{TestsFolder}}/UnsizedContent.cs
+USING System.Net
+USING System.Text
+NAMESPACE {{TestsNs}}
+CLASS public sealed UnsizedContent : HttpContent
+FIELD private readonly byte[] _body
+CTOR public (string body)
+  SET _body = Encoding.UTF8.GetBytes(body)
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+  RETURN stream.WriteAsync(_body.AsMemory()).AsTask()
+METHOD protected override bool TryComputeLength(out long length)
+  SET length = 0
+  RETURN false
+FILE {{TestsFolder}}/UpstreamClientChecks.cs
+USING Microsoft.Extensions.DependencyInjection
+USING Microsoft.Extensions.Http.Resilience
+NAMESPACE {{TestsNs}}
+CLASS public static UpstreamClientChecks
+FIELD public static readonly Uri Root = new("", UriKind.Relative)
+CONST public string Key = "client-key"
+METHOD public static bool IsValid(UpstreamOptions options)
+  RETURN System.ComponentModel.DataAnnotations.Validator.TryValidateObject(options, new System.ComponentModel.DataAnnotations.ValidationContext(options), null, true) && UpstreamOptionsRules.IsUsableBaseUrl(options) && UpstreamOptionsRules.IsUsableHeader(options) && UpstreamOptionsRules.HasCoherentTimeouts(options)
+METHOD public static UpstreamOptions Options(int circuitMinimumThroughput, int totalTimeoutMs, int concurrencyLimit, int maxResponseBytes = 1048576)
+  RETURN new UpstreamOptions { BaseUrl = new Uri("https://upstream.test/"), ApiKey = Key, AttemptTimeoutMs = 50, TotalTimeoutMs = totalTimeoutMs, RetryDelayMs = 1, MaxRetryAttempts = 2, CircuitMinimumThroughput = circuitMinimumThroughput, ConcurrencyLimit = concurrencyLimit, MaxResponseBytes = maxResponseBytes }
+METHOD public static HttpClient Client(ScriptedHandler handler, int circuitMinimumThroughput = 100, int totalTimeoutMs = 3000, int concurrencyLimit = 1000, int maxResponseBytes = 1048576, string header = "X-Api-Key", TimeProvider? timeProvider = null, int? fixedRetryDelayMs = null)
+  LET services = new ServiceCollection()
+  LET options = Options(circuitMinimumThroughput, totalTimeoutMs, concurrencyLimit, maxResponseBytes)
+  SET options.ApiKeyHeader = header
+  IF fixedRetryDelayMs is int delay
+    SET options.RetryDelayMs = delay
+    DO services.PostConfigureAll<HttpStandardResilienceOptions>(resilience => resilience.Retry.UseJitter = false)
+  END
+  DO services.AddSingleton(Microsoft.Extensions.Options.Options.Create(options))
+  IF timeProvider is not null
+    DO services.AddSingleton(timeProvider)
+  END
+  DO UpstreamClientServices.AddUpstreamClient<{{Client}}, {{Implementation}}>(services).ConfigurePrimaryHttpMessageHandler(() => handler)
+  RETURN services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient(typeof({{Client}}).Name)
+METHOD public static async Task VerifyRetryDelayAsync(FakeTimeProvider timeProvider, Func<CancellationToken, Task<HttpResponseMessage>> firstAnswer, int? fixedRetryDelayMs = null)
+  USING handler = new ScriptedHandler(firstAnswer, UpstreamAnswers.Text("{}"))
+  USING client = Client(handler, timeProvider: timeProvider, fixedRetryDelayMs: fixedRetryDelayMs)
+  LET request = client.GetAsync(UpstreamClientChecks.Root)
+  DO Assert.Equal(1, handler.Used)
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(999))
+  DO Assert.Equal(1, handler.Used)
+  DO Assert.False(request.IsCompleted)
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(2))
+  USING response = await request.WaitAsync(TimeSpan.FromSeconds(5))
+  DO Assert.Equal(HttpStatusCode.OK, response.StatusCode)
+  DO Assert.Equal(2, handler.Used)
+METHOD public static WebApplication App(params string[] overrides)
+  LET builder = WebApplication.CreateBuilder(["--{{Section}}:BaseUrl=http://127.0.0.1:9/", "--{{Section}}:ApiKey=k", .. overrides])
+  DO UpstreamClientServices.AddUpstreamClient<{{Client}}, {{Implementation}}>(builder.Services)
+  RETURN builder.Build()
+FILE {{TestsFolder}}/UpstreamAnswers.cs
+NAMESPACE {{TestsNs}}
+CLASS public static UpstreamAnswers
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Stalled(TaskCompletionSource? bodyStarted = null)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent(bodyStarted) })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> StalledStatus(HttpStatusCode status)
+  RETURN token => Task.FromResult(new HttpResponseMessage(status) { Content = new StalledContent() })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> CutOff()
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new CutOffContent() })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Unsized(string body)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new UnsizedContent(body) })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Text(string body)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) })
+
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> StatusText(HttpStatusCode status, string body)
+  RETURN token => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) })
+FILE {{TestsFolder}}/UpstreamRetryAnswers.cs
+NAMESPACE {{TestsNs}}
+CLASS public static UpstreamRetryAnswers
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Throttled(System.Net.Http.Headers.RetryConditionHeaderValue retryAfter)
+  RETURN token =>
+    RETURN Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(""), Headers = { RetryAfter = retryAfter } })
+  END
+
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> DelayedUnavailable(FakeTimeProvider timeProvider, System.Net.Http.Headers.RetryConditionHeaderValue retryAfter)
+  RETURN token =>
+    DO timeProvider.Advance(TimeSpan.FromMilliseconds(20))
+    RETURN Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Headers = { RetryAfter = retryAfter } })
+  END
+FILE {{TestsFolder}}/TrackedContent.cs
+NAMESPACE {{TestsNs}}
+CLASS public sealed TrackedContent(string body) : StringContent(body)
+PROP public bool Disposed { get; private set; }
+METHOD protected override void Dispose(bool disposing)
+  SET Disposed = true
+  DO base.Dispose(disposing)

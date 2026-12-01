@@ -1,0 +1,38 @@
+FILE Examples/Switches/ShippingZones.cs
+NAMESPACE Examples.Switches
+CLASS public static ShippingZones
+METHOD public static string ZoneFor(string countryCode)
+  RETURN countryCode switch
+    CASE "US" or "CA" => "North America"
+    CASE "GB" or "FR" or "DE" => "Europe"
+    CASE _ => "International"
+  END
+METHOD public static decimal Surcharge(int weightGrams)
+  SWITCH weightGrams
+  CASE <= 0
+    THROW new ArgumentOutOfRangeException(nameof(weightGrams))
+  CASE < 1000
+    RETURN 0m
+  DEFAULT
+    RETURN 7.5m
+  END
+METHOD public static string Describe(object? value)
+  LET description = value switch
+    CASE null => "nothing"
+    CASE int number WHEN number < 0 => "negative number"
+    CASE int => "number"
+    CASE string { Length: 0 } => "empty text"
+    CASE string text => $"text of {text.Length}"
+    CASE _ => "something else"
+  END
+  RETURN description
+METHOD public static int Priority(string level)
+  LET priority = 0
+  SWITCH level
+  CASE "high"
+  CASE "urgent"
+    SET priority = 2
+  CASE "normal"
+    SET priority = 1
+  END
+  RETURN priority

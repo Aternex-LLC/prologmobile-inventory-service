@@ -1,0 +1,491 @@
+FILE tests/Inventory.Tests/ApiServers.cs
+NAMESPACE Inventory.Tests
+CLASS public static ApiServers
+FACT The_endpoint_serves_the_complete_mock_dataset_over_real_http
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=60")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  LET text = await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT JsonSerializer.Deserialize<InventoryResponse>(text, JsonSerializerOptions.Web)!.Categories.SelectMany(category => category.Items).Select(item => item.Id).Order().ToArray() == MockCatalog.Records(60).Where(record => record.Quantity > 0).Select(record => record.Id!.Value).Order().ToArray()
+  EXPECT text.Contains("{\"categories\":[{\"category\":\"ELECTRONICS\",\"totalInventoryValue\":", StringComparison.Ordinal)
+  EXPECT text.Contains("\"availableRecordCount\":", StringComparison.Ordinal)
+  EXPECT text.Contains("\"totalInventoryValueDisplay\":\"$", StringComparison.Ordinal)
+  EXPECT text.Contains("\"priceDisplay\":\"$", StringComparison.Ordinal)
+  LET body = JsonSerializer.Deserialize<InventoryResponse>(text, JsonSerializerOptions.Web)!
+  EXPECT Wire.MoneyFieldsWithPlaces(text, 3) == body.Categories.Count + body.Categories.Sum(category => category.Items.Count) + body.ExcludedItems.Count
+  LET timestampFields = System.Text.RegularExpressions.Regex.Count(text, "\"lastUpdated\":")
+  LET utcTimestamps = System.Text.RegularExpressions.Regex.Count(text, "\"lastUpdated\":\"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,7})?Z\"")
+  EXPECT timestampFields == body.Categories.Count + body.Categories.Sum(category => category.Items.Count) + body.ExcludedItems.Count
+  EXPECT utcTimestamps == timestampFields
+  EXPECT text.Contains("\"mostRecentlyUpdated\":{\"id\":", StringComparison.Ordinal)
+  EXPECT text.Contains("\"items\":[{\"id\":", StringComparison.Ordinal)
+  EXPECT text.Contains("\"excludedItems\":[{\"id\":", StringComparison.Ordinal)
+  EXPECT body.ExcludedItems.Count == 14
+  EXPECT body.ExcludedItems.Select(item => (item.Id, item.Reason)).OrderBy(entry => entry.Id).ToArray() == new[] { 1005, 1010, 1015, 1020, 1023, 1025, 1030, 1035, 1040, 1045, 1046, 1050, 1055, 1060 }.Select(id => (id, "Quantity is zero")).ToArray()
+  LET records = MockCatalog.Records(60)
+  LET expectedValues = new[] { ("ELECTRONICS", "938.235"), ("FURNITURE", "955.660"), ("GROCERY", "1075.200"), ("OFFICE", "994.855"), ("TOOLS", "918.885"), ("TOYS", "1000.590") }
+  USING json = JsonDocument.Parse(text)
+  EXPECT json.RootElement.GetProperty("categories").EnumerateArray().Select(category => (category.GetProperty("category").GetString()!, category.GetProperty("totalInventoryValue").GetRawText())).OrderBy(entry => entry.Item1).ToArray() == expectedValues
+  EXPECT json.RootElement.GetProperty("excludedItems").EnumerateArray().All(item => item.GetProperty("price").GetRawText() == records.Single(record => record.Id == item.GetProperty("id").GetInt32()).Price!.Value.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))
+FACT One_fewer_than_the_required_max_pages_returns_a_problem_over_real_http
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=60")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock, "--Collector:MaxPages=3")
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT problem.EnumerateObject().Select(property => property.Name).Except(new[] { "type", "title", "status", "traceId", "problem" }).ToArray() == Array.Empty<string>()
+  EXPECT problem.GetProperty("problem").GetString() == "TooManyPages"
+FACT The_required_page_count_equal_to_max_pages_succeeds_over_real_http
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=60")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock, "--Collector:MaxPages=4")
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+FACT Two_decimal_source_prices_are_written_with_two_places_over_real_http
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=3")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  LET text = await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  LET body = JsonSerializer.Deserialize<InventoryResponse>(text, JsonSerializerOptions.Web)!
+  EXPECT Wire.MoneyFieldsWithPlaces(text, 2) == body.Categories.Count + body.Categories.Sum(category => category.Items.Count) + body.ExcludedItems.Count
+FACT A_three_decimal_source_price_is_written_with_three_places_over_real_http
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=7")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  LET text = await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  LET body = JsonSerializer.Deserialize<InventoryResponse>(text, JsonSerializerOptions.Web)!
+  EXPECT Wire.MoneyFieldsWithPlaces(text, 3) == body.Categories.Count + body.Categories.Sum(category => category.Items.Count) + body.ExcludedItems.Count
+  EXPECT text.Contains("\"price\":3.595,", StringComparison.Ordinal)
+FACT Mixed_source_price_scales_use_the_snapshot_places_over_real_http
+  LET records = """{"page":1,"pageSize":17,"totalPages":1,"totalRecords":3,"records":[{"id":1,"name":"Bolt","category":"Tools","price":3.595,"quantity":1,"lastUpdated":"2026-10-15T14:30:00Z"},{"id":2,"name":"Chair","category":"Furniture","price":2.5,"quantity":1,"lastUpdated":"2026-10-15T14:30:00Z"},{"id":3,"name":"Desk","category":"Furniture","price":2.5,"quantity":0,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", () => Results.Text(records, "application/json"))
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  LET text = await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT Wire.MoneyFieldsWithPlaces(text, 3) == 5
+  EXPECT text.Contains("\"price\":3.595,\"priceDisplay\":\"$3.595\"", StringComparison.Ordinal)
+  EXPECT System.Text.RegularExpressions.Regex.Count(text, "\"price\":2\\.500,\"priceDisplay\":\"\\$2\\.500\"") == 2
+  EXPECT text.Contains("\"totalInventoryValue\":3.595,\"totalInventoryValueDisplay\":\"$3.595\"", StringComparison.Ordinal)
+  EXPECT text.Contains("\"totalInventoryValue\":2.500,\"totalInventoryValueDisplay\":\"$2.500\"", StringComparison.Ordinal)
+FACT A_page_that_fails_once_is_retried_and_the_answer_is_complete
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=7", "--Mock:FailOncePages=1")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT (await response.Content.ReadFromJsonAsync<InventoryResponse>().WaitAsync(TimeSpan.FromSeconds(10)))!.Categories.Sum(category => category.AvailableRecordCount) == 6
+  LET configured = mock.App.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Inventory.Mock.MockOptions>>()
+  EXPECT new Inventory.Mock.FaultPlan(configured).ShouldFail(1) == true
+  EXPECT mock.App.Services.GetRequiredService<Inventory.Mock.IFaultPlan>().ShouldFail(1) == false
+  USING verification = await Calls.MockGetAsync(mock, "?page=1").WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT verification.StatusCode == HttpStatusCode.OK
+FACT A_page_that_always_fails_gives_a_502_problem
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=60", "--Mock:FailPages=2")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  EXPECT response.Content.Headers.ContentType!.MediaType == "application/problem+json"
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT problem.EnumerateObject().Select(property => property.Name).Except(new[] { "type", "title", "status", "traceId", "problem" }).ToArray() == Array.Empty<string>()
+  EXPECT problem.GetProperty("problem").GetString() == "UpstreamStatus"
+FACT A_wrong_key_gives_a_502_upstream_status_problem
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:ApiKey=other-key")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT problem.EnumerateObject().Select(property => property.Name).Except(new[] { "type", "title", "status", "traceId", "problem" }).ToArray() == Array.Empty<string>()
+  EXPECT problem.GetProperty("problem").GetString() == "UpstreamStatus"
+FACT An_unreachable_upstream_gives_a_502_problem
+  USING socket = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp)
+  DO socket.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0))
+  LET port = ((System.Net.IPEndPoint)socket.LocalEndPoint!).Port
+  AWAIT USING api = await ApiServers.StartApiAsync(new Uri($"http://127.0.0.1:{port}/"))
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT problem.EnumerateObject().Select(property => property.Name).Except(new[] { "type", "title", "status", "traceId", "problem" }).ToArray() == Array.Empty<string>()
+FACT A_missing_api_key_stops_the_service_at_start
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:9/"), "--Upstream:ApiKey=")
+  EXPECT AggregateException FROM await app.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+FACT The_health_endpoint_answers_healthy
+  AWAIT USING mock = await Servers.StartMockAsync()
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  USING response = await ApiCalls.GetPathAsync(api, Inventory.Api.Program.HealthRoute).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)) == "Healthy"
+FACT An_unexpected_exception_is_a_problem_response_without_its_details_over_real_http
+  USING cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:1/"))
+  DO app.MapGet("/fails", (Func<string>)(() => throw new InvalidOperationException("internal-detail-7")))
+  DO await app.StartAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + "/fails"), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  LET body = await response.Content.ReadAsStringAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.InternalServerError
+  EXPECT response.Content.Headers.ContentType!.MediaType == "application/problem+json"
+  EXPECT !body.Contains("internal-detail-7", StringComparison.Ordinal)
+  EXPECT !body.Contains("InvalidOperationException", StringComparison.Ordinal)
+  USING problemJson = JsonDocument.Parse(body)
+  EXPECT problemJson.RootElement.GetProperty("problem").GetString() == nameof(Problem.UnexpectedError)
+  EXPECT problemJson.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray() == new[] { "problem", "status", "title", "traceId", "type" }
+FACT An_exception_containing_upstream_failure_details_does_not_expose_them_over_real_http
+  USING cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:1/"))
+  LET collector = new FixedCollector(new CollectFailed(Problem.UpstreamStatus, 42, 31415, 503))
+  DO app.MapGet("/failure-details", async () => { var failure = (CollectFailed)await collector.CollectAsync(CancellationToken.None); return failure is not null ? throw new InvalidOperationException($"page {failure.Page}, record id {failure.RecordId}, upstream status {failure.Status}") : Results.Ok(); })
+  DO await app.StartAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + "/failure-details"), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40)))
+  EXPECT response.StatusCode == HttpStatusCode.InternalServerError
+  EXPECT response.Content.Headers.ContentType!.MediaType == "application/problem+json"
+  EXPECT json.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray() == new[] { "problem", "status", "title", "traceId", "type" }
+  EXPECT json.RootElement.GetProperty("problem").GetString() == nameof(Problem.UnexpectedError)
+  EXPECT !json.RootElement.GetRawText().Contains("31415", StringComparison.Ordinal)
+  EXPECT !json.RootElement.TryGetProperty("page", out _)
+  EXPECT !json.RootElement.TryGetProperty("recordId", out _)
+  EXPECT !json.RootElement.TryGetProperty("upstreamStatus", out _)
+FACT A_contextual_failure_exposes_only_standard_problem_fields_over_real_http
+  USING cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  USING gate = new RefreshGate()
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:1/"))
+  LET endpoint = Endpoints.Create(new FixedCollector(new CollectFailed(Problem.UpstreamUnreachable, 42, 31415, 503, "HttpRequestException")), gate)
+  DO app.MapGet("/contextual-failure", () => endpoint.HandleAsync(CancellationToken.None))
+  DO await app.StartAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + "/contextual-failure"), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40)))
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  EXPECT response.Content.Headers.ContentType!.MediaType == "application/problem+json"
+  EXPECT json.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray() == new[] { "problem", "status", "title", "traceId", "type" }
+  EXPECT json.RootElement.GetProperty("problem").GetString() == nameof(Problem.UpstreamUnreachable)
+  EXPECT !json.RootElement.GetRawText().Contains("31415", StringComparison.Ordinal)
+  EXPECT !json.RootElement.GetRawText().Contains("HttpRequestException", StringComparison.Ordinal)
+FACT An_error_body_holds_only_standard_fields_and_the_application_problem_code_over_real_http
+  USING cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:1/"))
+  LET secrets = new[] { "identifier-secret", "page-secret", "upstream-status-secret", "transport-secret", "exception-secret" }
+  DO app.MapGet("/leaks", (Func<string>)(() => throw new InvalidOperationException(string.Join(" ", secrets), new HttpRequestException("transport-secret"))))
+  DO await app.StartAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + "/leaks"), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  LET body = await response.Content.ReadAsStringAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING json = JsonDocument.Parse(body)
+  EXPECT response.StatusCode == HttpStatusCode.InternalServerError
+  EXPECT json.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray() == new[] { "problem", "status", "title", "traceId", "type" }
+  EXPECT json.RootElement.GetProperty("problem").GetString() == nameof(Problem.UnexpectedError)
+  EXPECT json.RootElement.GetProperty("title").GetString() == "An error occurred while processing your request."
+  EXPECT json.RootElement.GetProperty("status").GetInt32() == 500
+  EXPECT secrets.Where(secret => body.Contains(secret, StringComparison.Ordinal)).ToArray() == Array.Empty<string>()
+  EXPECT !body.Contains(nameof(InvalidOperationException), StringComparison.Ordinal)
+  EXPECT !body.Contains(nameof(HttpRequestException), StringComparison.Ordinal)
+FACT Test_client_wait_is_bounded
+  AWAIT USING server = new Servers(WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build())
+  DO server.App.MapGet("/stall", async (HttpContext context) => await Task.Delay(Timeout.Infinite, context.RequestAborted))
+  DO await server.App.StartAsync().WaitAsync(TimeSpan.FromSeconds(10))
+  LET watch = System.Diagnostics.Stopwatch.StartNew()
+  LET error = await Record.ExceptionAsync(() => ApiCalls.GetPathAsync(server, "/stall").WaitAsync(TimeSpan.FromSeconds(40)))
+  EXPECT error is TaskCanceledException
+  EXPECT watch.Elapsed >= TimeSpan.FromSeconds(25)
+  EXPECT watch.Elapsed < TimeSpan.FromSeconds(35)
+FACT An_unreachable_upstream_returns_its_problem_code
+  USING socket = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp)
+  DO socket.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0))
+  LET port = ((System.Net.IPEndPoint)socket.LocalEndPoint!).Port
+  AWAIT USING api = await ApiServers.StartApiAsync(new Uri($"http://127.0.0.1:{port}/"))
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  USING document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(10)))
+  LET problem = document.RootElement
+  EXPECT response.StatusCode == System.Net.HttpStatusCode.BadGateway
+  EXPECT problem.GetProperty("problem").GetString() == nameof(Problem.UpstreamUnreachable)
+FACT An_upstream_problem_body_is_not_used_as_the_service_problem_code
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", () => Results.Json(new { problem = "UpstreamSecretCode" }, statusCode: 400))
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(10))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  USING document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(10)))
+  EXPECT response.StatusCode == System.Net.HttpStatusCode.BadGateway
+  EXPECT document.RootElement.GetProperty("problem").GetString() == nameof(Problem.UpstreamStatus)
+  EXPECT !document.RootElement.ToString().Contains("UpstreamSecretCode", StringComparison.Ordinal)
+FACT Requests_over_the_rate_limit_are_refused_with_429
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=3")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock, "--Host:RequestsPerMinute=1")
+  USING first = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  USING second = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  USING third = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT first.StatusCode == System.Net.HttpStatusCode.OK
+  EXPECT second.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+  EXPECT third.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+FACT Health_probes_do_not_consume_or_obey_the_inventory_rate_limit
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=3")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock, "--Host:RequestsPerMinute=1")
+  USING healthBefore = await ApiCalls.GetPathAsync(api, Inventory.Api.Program.HealthRoute).WaitAsync(TimeSpan.FromSeconds(40))
+  USING first = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  USING second = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  USING healthAfter = await ApiCalls.GetPathAsync(api, Inventory.Api.Program.HealthRoute).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT healthBefore.StatusCode == System.Net.HttpStatusCode.OK
+  EXPECT first.StatusCode == System.Net.HttpStatusCode.OK
+  EXPECT second.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+  EXPECT healthAfter.StatusCode == System.Net.HttpStatusCode.OK
+FACT Health_probes_do_not_contact_upstream
+  LET calls = 0
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/{**path}", () => { System.Threading.Interlocked.Increment(ref calls); return Results.StatusCode(503); })
+  USING cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10))
+  DO await upstream.StartAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(10))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING health = await ApiCalls.GetPathAsync(api, Inventory.Api.Program.HealthRoute).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT health.StatusCode == System.Net.HttpStatusCode.OK
+  EXPECT System.Threading.Volatile.Read(ref calls) == 0
+  USING inventory = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT System.Threading.Volatile.Read(ref calls) > 0
+FACT The_second_inventory_request_above_a_limit_of_one_is_refused
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=3")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock, "--Host:RequestsPerMinute=1")
+  USING first = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  USING second = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT first.StatusCode == System.Net.HttpStatusCode.OK
+  EXPECT second.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+FACT An_out_of_range_page_size_stops_the_api_at_start
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:1/"), "--Collector:PageSize=26")
+  USING timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10))
+  LET error = await Record.ExceptionAsync(() => app.StartAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10)))
+  EXPECT error is Microsoft.Extensions.Options.OptionsValidationException
+  EXPECT error!.Message.Contains("PageSize", StringComparison.Ordinal)
+  EXPECT error.Message.Contains("between 1 and 25", StringComparison.Ordinal)
+FACT An_out_of_range_max_pages_stops_the_api_at_start
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:1/"), "--Collector:MaxPages=1000001")
+  USING timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10))
+  LET error = await Record.ExceptionAsync(() => app.StartAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10)))
+  EXPECT error is Microsoft.Extensions.Options.OptionsValidationException
+  EXPECT error!.Message.Contains("MaxPages", StringComparison.Ordinal)
+  EXPECT error.Message.Contains("between 1 and 1000000", StringComparison.Ordinal)
+FACT CreateApi_configured_page_size_reaches_every_upstream_request_over_real_http
+  LET sizes = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", (HttpRequest request) => { var size = int.Parse(request.Query["pageSize"].ToString(), System.Globalization.CultureInfo.InvariantCulture); var page = int.Parse(request.Query["page"].ToString(), System.Globalization.CultureInfo.InvariantCulture); sizes.Add(size); return Results.Ok(MockCatalog.Page(MockCatalog.Records(35), page, size)); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT sizes.Order().ToArray() == new[] { 17, 17, 17 }
+FACT A_missing_upstream_api_key_reports_options_validation_at_start
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:9/"), "--Upstream:ApiKey=")
+  LET error = await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  EXPECT error is AggregateException
+  LET failures = ((AggregateException)error!).Flatten().InnerExceptions.OfType<Microsoft.Extensions.Options.OptionsValidationException>().Where(failure => failure.OptionsType == typeof(UpstreamOptions)).SelectMany(failure => failure.Failures)
+  LET keyFailure = failures.Any(failure => failure.Contains("ApiKey", StringComparison.Ordinal))
+  EXPECT keyFailure
+FACT Shipped_defaults_start_and_request_25_records_over_real_http
+  LET sizes = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", (HttpRequest request) => { var size = int.Parse(request.Query["pageSize"].ToString(), System.Globalization.CultureInfo.InvariantCulture); sizes.Add(size); return Results.Ok(MockCatalog.Page(MockCatalog.Records(3), 1, size)); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = new Servers(Inventory.Api.Program.CreateApp(["--urls=http://127.0.0.1:0", $"--Upstream:BaseUrl={upstream.Urls.First()}/", $"--Upstream:ApiKey={Servers.MockKey}"]))
+  DO await api.App.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT sizes.ToArray() == new[] { 25 }
+FACT The_shipped_default_api_key_header_is_sent_over_real_http
+  LET keys = new System.Collections.Concurrent.ConcurrentBag<string>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", (HttpRequest request) => { keys.Add(request.Headers["X-Api-Key"].ToString()); return Results.Ok(MockCatalog.Page(MockCatalog.Records(3), 1, 25)); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = new Servers(Inventory.Api.Program.CreateApp(["--urls=http://127.0.0.1:0", $"--Upstream:BaseUrl={upstream.Urls.First()}/", $"--Upstream:ApiKey={Servers.MockKey}"]))
+  DO await api.App.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT keys.ToArray() == new[] { Servers.MockKey }
+FACT CreateApi_rate_limit_admits_seven_and_rejects_the_next_request
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=3")
+  AWAIT USING api = await ApiServers.StartApiAsync(mock)
+  LET responses = new List<HttpStatusCode>()
+  FOR var i = 0; i < 8; i++
+    USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+    DO responses.Add(response.StatusCode)
+  END
+  EXPECT responses.Take(7).All(status => status == HttpStatusCode.OK)
+  EXPECT responses[7] == HttpStatusCode.TooManyRequests
+FACT CreateApi_collector_page_limit_accepts_900_and_rejects_901
+  LET requests = new System.Collections.Concurrent.ConcurrentBag<int>()
+  LET totalPages = 900
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", (HttpRequest request) => { var page = int.Parse(request.Query["page"].ToString(), System.Globalization.CultureInfo.InvariantCulture); requests.Add(page); return page == 1 ? Results.Json(Sample.Page(1, 17, totalPages, 1, Sample.Valid(1))) : Results.StatusCode(400); })
+  USING timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  DO await upstream.StartAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10))
+  AWAIT USING accepted = await ApiServers.StartApiAsync(upstream)
+  USING atLimit = await ApiCalls.InventoryAsync(accepted).WaitAsync(TimeSpan.FromSeconds(10))
+  USING acceptedBody = JsonDocument.Parse(await atLimit.Content.ReadAsStringAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10)))
+  EXPECT atLimit.StatusCode == HttpStatusCode.BadGateway
+  EXPECT acceptedBody.RootElement.GetProperty("problem").GetString() == nameof(Problem.UpstreamStatus)
+  EXPECT requests.Order().ToArray() == new[] { 1, 2 }
+  DO requests.Clear()
+  SET totalPages = 901
+  AWAIT USING rejected = await ApiServers.StartApiAsync(upstream)
+  USING overLimit = await ApiCalls.InventoryAsync(rejected).WaitAsync(TimeSpan.FromSeconds(10))
+  USING rejectedBody = JsonDocument.Parse(await overLimit.Content.ReadAsStringAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10)))
+  EXPECT overLimit.StatusCode == HttpStatusCode.BadGateway
+  EXPECT rejectedBody.RootElement.GetProperty("problem").GetString() == nameof(Problem.TooManyPages)
+  EXPECT requests.ToArray() == new[] { 1 }
+FACT CreateApi_response_byte_limit_accepts_exactly_the_limit_and_rejects_one_more
+  LET body = "{\"page\":1,\"pageSize\":17,\"totalPages\":0,\"totalRecords\":0,\"records\":[]}"
+  LET length = 524288
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", () => { attempts.Add(1); return Results.Text(body + new string(' ', length - body.Length), "application/json"); })
+  USING timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  DO await upstream.StartAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10))
+  AWAIT USING accepted = await ApiServers.StartApiAsync(upstream)
+  USING atLimit = await ApiCalls.InventoryAsync(accepted).WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT atLimit.StatusCode == HttpStatusCode.OK
+  DO Assert.Single(attempts)
+  DO attempts.Clear()
+  SET length = 524289
+  AWAIT USING rejected = await ApiServers.StartApiAsync(upstream)
+  USING overLimit = await ApiCalls.InventoryAsync(rejected).WaitAsync(TimeSpan.FromSeconds(10))
+  USING problem = JsonDocument.Parse(await overLimit.Content.ReadAsStringAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10)))
+  EXPECT overLimit.StatusCode == HttpStatusCode.BadGateway
+  EXPECT problem.RootElement.GetProperty("problem").GetString() == nameof(Problem.UpstreamUnreachable)
+  EXPECT attempts.Count == 3
+FACT A_stalled_upstream_body_times_out_over_real_http
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", async (HttpContext context) => { attempts.Add(1); context.Response.ContentType = "application/json"; await context.Response.StartAsync().WaitAsync(TimeSpan.FromSeconds(40)); await context.Response.Body.FlushAsync().WaitAsync(TimeSpan.FromSeconds(40)); try { await Task.Delay(TimeSpan.FromSeconds(10), context.RequestAborted); } catch (OperationCanceledException) { } })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream, "--Upstream:AttemptTimeoutMs=300", "--Upstream:TotalTimeoutMs=5000")
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(10))
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT response.StatusCode == HttpStatusCode.GatewayTimeout
+  EXPECT problem.GetProperty("problem").GetString() == "UpstreamTimeout"
+  EXPECT attempts.Count == 3
+FACT A_cut_off_upstream_body_is_retried_over_real_http
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", async (HttpContext context) => { attempts.Add(1); context.Response.ContentType = "application/json"; context.Response.ContentLength = 100; await context.Response.WriteAsync("{").WaitAsync(TimeSpan.FromSeconds(40)); await context.Response.Body.FlushAsync().WaitAsync(TimeSpan.FromSeconds(40)); context.Abort(); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(10))
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  EXPECT problem.GetProperty("problem").GetString() == "UpstreamUnreachable"
+  EXPECT attempts.Count == 3
+FACT An_unsized_oversized_upstream_body_is_retried_over_real_http
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", async (HttpContext context) => { attempts.Add(1); context.Response.ContentType = "application/json"; await context.Response.StartAsync().WaitAsync(TimeSpan.FromSeconds(40)); await context.Response.WriteAsync(new string(' ', 524289)).WaitAsync(TimeSpan.FromSeconds(40)); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(10))
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  EXPECT problem.GetProperty("problem").GetString() == "UpstreamUnreachable"
+  EXPECT attempts.Count == 3
+FACT A_malformed_upstream_body_is_not_retried_over_real_http
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", () => { attempts.Add(1); return Results.Text("{broken", "application/json"); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(10))
+  USING problemDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40)))
+  LET problem = problemDocument.RootElement
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  EXPECT problem.GetProperty("problem").GetString() == "BadBody"
+  EXPECT attempts.Count is 1
+FACT CreateApi_concurrency_limit_admits_400_and_rejects_the_next_call
+  LET release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+  LET entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+  LET arrivals = 0
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", async () => { if (Interlocked.Increment(ref arrivals) == 400) entered.TrySetResult(); await release.Task.WaitAsync(TimeSpan.FromSeconds(30)); return Results.Json(Sample.Page(1, 17, 0, 0)); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream, "--Upstream:AttemptTimeoutMs=60000", "--Upstream:TotalTimeoutMs=600000")
+  LET client = api.App.Services.GetRequiredService<IRecordPageSource>()
+  LET pending = Enumerable.Range(0, 400).Select(_ => client.GetPageAsync(1, 17, CancellationToken.None)).ToArray()
+  DO await entered.Task.WaitAsync(TimeSpan.FromSeconds(20))
+  LET overLimit = await client.GetPageAsync(1, 17, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT Assert.IsType<CollectFailed>(overLimit).Problem == Problem.Saturated
+  DO release.TrySetResult()
+  LET results = await Task.WhenAll(pending).WaitAsync(TimeSpan.FromSeconds(20))
+  EXPECT results.All(result => result is PageLoaded)
+FACT Two_transient_failures_succeed_on_the_last_allowed_attempt
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", (HttpRequest request) => { attempts.Add(1); var size = int.Parse(request.Query["pageSize"].ToString(), System.Globalization.CultureInfo.InvariantCulture); return attempts.Count <= 2 ? (IResult)Results.StatusCode(500) : Results.Ok(MockCatalog.Page(MockCatalog.Records(3), 1, size)); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT attempts.Count == 3
+FACT Persistent_transient_failure_stops_after_two_retries
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", () => { attempts.Add(1); return Results.StatusCode(500); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.BadGateway
+  EXPECT attempts.Count == 3
+FACT A_transient_failure_causes_a_second_real_http_attempt
+  LET attempts = new System.Collections.Concurrent.ConcurrentBag<int>()
+  AWAIT USING upstream = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0"]).Build()
+  DO upstream.MapGet("/api/records", (HttpRequest request) => { attempts.Add(1); var size = int.Parse(request.Query["pageSize"].ToString(), System.Globalization.CultureInfo.InvariantCulture); return attempts.Count == 1 ? (IResult)Results.StatusCode(500) : Results.Ok(MockCatalog.Page(MockCatalog.Records(3), 1, size)); })
+  DO await upstream.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  AWAIT USING api = await ApiServers.StartApiAsync(upstream)
+  USING response = await ApiCalls.InventoryAsync(api).WaitAsync(TimeSpan.FromSeconds(40))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT attempts.Count == 2
+FACT An_unexpected_exception_has_an_application_problem_code_over_real_http
+  AWAIT USING mock = await Servers.StartMockAsync()
+  AWAIT USING app = ApiServers.CreateApi(new Uri(mock.App.Urls.First() + "/"))
+  DO app.MapGet("/fails", (Func<string>)(() => throw new InvalidOperationException("internal-detail-7")))
+  DO await app.StartAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + "/fails")).WaitAsync(TimeSpan.FromSeconds(40))
+  LET body = await response.Content.ReadAsStringAsync().WaitAsync(TimeSpan.FromSeconds(40))
+  USING json = JsonDocument.Parse(body)
+  EXPECT response.StatusCode == HttpStatusCode.InternalServerError
+  EXPECT json.RootElement.GetProperty("problem").GetString() == "UnexpectedError"
+  EXPECT !body.Contains("internal-detail-7", StringComparison.Ordinal)
+FACT A_framework_problem_without_an_exception_has_no_unexpected_error_code_over_real_http
+  USING cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30))
+  AWAIT USING app = ApiServers.CreateApi(new Uri("http://127.0.0.1:1/"))
+  DO app.MapGet("/missing", () => Results.Problem(statusCode: 404))
+  DO await app.StartAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING client = new HttpClient()
+  USING response = await client.GetAsync(new Uri(app.Urls.First() + "/missing"), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  LET body = await response.Content.ReadAsStringAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(40))
+  USING json = JsonDocument.Parse(body)
+  EXPECT response.StatusCode == HttpStatusCode.NotFound
+  EXPECT response.Content.Headers.ContentType!.MediaType == "application/problem+json"
+  EXPECT !json.RootElement.TryGetProperty("problem", out _)
+METHOD public static async Task<Servers> StartApiAsync(Servers mock, params string[] settings)
+  LET app = await StartApiAppAsync(new Uri(mock.App.Urls.First() + "/"), settings)
+  RETURN new Servers(app)
+METHOD public static Task<Servers> StartApiAsync(WebApplication upstream, params string[] settings)
+  RETURN StartApiAsync(new Uri(upstream.Urls.First() + "/"), settings)
+METHOD public static async Task<Servers> StartApiAsync(Uri upstream, params string[] settings)
+  LET app = await StartApiAppAsync(upstream, settings)
+  RETURN new Servers(app)
+METHOD private static async Task<WebApplication> StartApiAppAsync(Uri upstream, params string[] settings)
+  LET app = CreateApi(upstream, settings)
+  TRY
+    DO await app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10))
+    RETURN app
+  CATCH
+    AWAIT app.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))
+    THROW
+  END
+METHOD public static WebApplication CreateApi(Uri upstream, params string[] settings)
+  RETURN Inventory.Api.Program.CreateApp(["--urls=http://127.0.0.1:0", $"--Upstream:BaseUrl={upstream}", $"--Upstream:ApiKey={Servers.MockKey}", "--Upstream:ApiKeyHeader=X-Client-Key", "--Upstream:AttemptTimeoutMs=2000", "--Upstream:TotalTimeoutMs=20000", "--Upstream:RetryDelayMs=1", "--Upstream:MaxRetryAttempts=2", "--Upstream:CircuitMinimumThroughput=50", "--Upstream:ConcurrencyLimit=400", "--Upstream:MaxResponseBytes=524288", "--Collector:PageSize=17", "--Collector:MaxPages=900", "--Snapshot:CacheSeconds=45", "--Snapshot:SnapshotTimeoutMs=90000", "--Host:RequestsPerMinute=7", .. settings])

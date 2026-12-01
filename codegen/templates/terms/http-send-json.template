@@ -1,0 +1,2 @@
+using var response = await _httpClient.{{send}}({{uri}}, {{body}}, {{token}});
+response.EnsureSuccessStatusCode();

@@ -1,0 +1,2 @@
+using var response = await _httpClient.DeleteAsync({{uri}}, {{token}});
+response.EnsureSuccessStatusCode();

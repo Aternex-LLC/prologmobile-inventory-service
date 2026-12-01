@@ -1,0 +1,9 @@
+FILE Examples/Contracts/IRateTable.cs
+TESTS Examples/Contracts Examples.Contracts.Tests
+NAMESPACE Examples.Contracts
+INTERFACE public IRateTable
+METHOD decimal RateFor(string region)
+EXAMPLE subject.RateFor("EU") > 0m
+THROWS KeyNotFoundException subject.RateFor("MARS")
+FACT Rates_ignore_case
+  EXPECT subject.RateFor("eu") == subject.RateFor("EU")
