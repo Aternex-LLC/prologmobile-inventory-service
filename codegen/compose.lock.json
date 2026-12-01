@@ -1,4 +1,84 @@
 {
+ "src/Inventory.Api/Hosting/HostPolicies.cs": {
+  "component": "host-policies",
+  "sha256": "7fce0d85dfdf746c9086ea157019313919d01a7730d3be5ecd6102b4010bf015"
+ },
+ "src/Inventory.Api/Hosting/HostServices.cs": {
+  "component": "host-policies",
+  "sha256": "47ce1005e803eb8a6cab1bc2e74b24b3a9d1ba9b3fe4f38aeee6250d9286a256"
+ },
+ "src/Inventory.Api/Hosting/RateOptions.cs": {
+  "component": "host-policies",
+  "sha256": "20a050d6cb04167a9865cc49ef3a47b41278e26937783598f25cf72061455cb5"
+ },
+ "src/Inventory.Api/Money/IMoneyFormatter.cs": {
+  "component": "money",
+  "sha256": "c43eabe235342eed1efd4d20082fe237a3612be42e2bd92a2261f54a82ee2193"
+ },
+ "src/Inventory.Api/Money/MoneyJsonConverter.cs": {
+  "component": "money",
+  "sha256": "e5660c051a147e73fa8e6290b99888bf50958a649bd5cbade6911cd918dddc2c"
+ },
+ "src/Inventory.Api/Money/MoneyServices.cs": {
+  "component": "money",
+  "sha256": "bb8d4d9b00dc009e4ac1656e5095d9f50b6443a6683b5992daaecd4d42ada89c"
+ },
+ "src/Inventory.Api/Money/UsdFormatter.cs": {
+  "component": "money",
+  "sha256": "a6833dc675931d50a0d680b1148fcbacaf45cb6c285972f3efa44b3925b5aa59"
+ },
+ "src/Inventory.Api/Snapshots/CachedSnapshot.cs": {
+  "component": "snapshot-source",
+  "sha256": "90c269ce044ac53bf4c8c480c8ec676516185076a2245f33fa5354182719dd02"
+ },
+ "src/Inventory.Api/Snapshots/IRefreshGate.cs": {
+  "component": "snapshot-source",
+  "sha256": "b6b27d607eaa414ebc8ff5b365736c8121533416e3d37feb908c5f55be700d24"
+ },
+ "src/Inventory.Api/Snapshots/ISnapshotCache.cs": {
+  "component": "snapshot-source",
+  "sha256": "ee23e02223f321b7e1ffcad55c236c8e36f0e2a7e39a781c3ce31f108152db9b"
+ },
+ "src/Inventory.Api/Snapshots/ISnapshotDeadline.cs": {
+  "component": "snapshot-source",
+  "sha256": "0b7a0db71270118c25dc5622a7d6e8988d9e7a752b6ceced4d573be6672a43db"
+ },
+ "src/Inventory.Api/Snapshots/ISnapshotReader.cs": {
+  "component": "snapshot-source",
+  "sha256": "3e5b67429c82bcd91d74965917ef561165bcb9bf3412b5121b1245cc803eb163"
+ },
+ "src/Inventory.Api/Snapshots/ISnapshotSource.cs": {
+  "component": "snapshot-source",
+  "sha256": "f62111825d90c600f97d3c60bd23d853a7f23162e0ae400106cd83783586cae2"
+ },
+ "src/Inventory.Api/Snapshots/ReadResult.cs": {
+  "component": "snapshot-source",
+  "sha256": "d31e2f198380048b5df00b1fe20df58e1049c9ae23680e479b49f664586f4f0e"
+ },
+ "src/Inventory.Api/Snapshots/RefreshGate.cs": {
+  "component": "snapshot-source",
+  "sha256": "a136c36076fb38086dee956be4bcaabdb471cea6d6922476228065926cdf20da"
+ },
+ "src/Inventory.Api/Snapshots/SnapshotCache.cs": {
+  "component": "snapshot-source",
+  "sha256": "7bb74d4952935a68f485d034b69d482f79b311e44637493565d0fab88ef17b3a"
+ },
+ "src/Inventory.Api/Snapshots/SnapshotDeadline.cs": {
+  "component": "snapshot-source",
+  "sha256": "a92373136e702d384b3c0cc27f097f894644f958ee45288f94f1b97ce7f11092"
+ },
+ "src/Inventory.Api/Snapshots/SnapshotOptions.cs": {
+  "component": "snapshot-source",
+  "sha256": "2f849b6b87019cb56c738ddf87c7bc3391cf7da39acb10ef1d294b9d142acdd1"
+ },
+ "src/Inventory.Api/Snapshots/SnapshotServices.cs": {
+  "component": "snapshot-source",
+  "sha256": "11df8f37f39429757b62ade6e20f5d95d47fe33d8ccd86fac2588f3ed0284e56"
+ },
+ "src/Inventory.Api/Snapshots/SnapshotSource.cs": {
+  "component": "snapshot-source",
+  "sha256": "7124ad53b134bf837ec2e3d62276e3f185e924a1e11f6c38cd172752229b77c6"
+ },
  "src/Inventory.Api/Upstream/BudgetStartHandler.cs": {
   "component": "upstream-client",
   "sha256": "2758c59c63133724a762d15f247d9d29b5fdc9a9da45e539852e9347d248bf4d"
@@ -27,13 +107,37 @@
   "component": "upstream-client",
   "sha256": "7b25a2a8ba109f0a6c2b3823b9c9936334a31f6b2d9cc66ec19edc2cfd848efe"
  },
+ "tests/Inventory.Tests/CancellingReader.cs": {
+  "component": "snapshot-source",
+  "sha256": "ccbc9ac75e7e28e635d0de23befae24ccf7b26c7a8aa7b85035e9e528a4d04de"
+ },
  "tests/Inventory.Tests/CutOffContent.cs": {
   "component": "upstream-client",
   "sha256": "f4aa9c7306b1b62a971e58a1091548c013b4fe8eda60798a113cc45fc09eb0fc"
  },
+ "tests/Inventory.Tests/HostChecks.cs": {
+  "component": "host-policies",
+  "sha256": "a7953e137c2fa91e55d6630a07ba3a645ca60161e64a974eb6a45b8bb65ff0fd"
+ },
+ "tests/Inventory.Tests/LateReader.cs": {
+  "component": "snapshot-source",
+  "sha256": "adf213cd64271d19355e997333ed1dfa2ee1f5b9ab866228f3b712f626d11f3d"
+ },
+ "tests/Inventory.Tests/MoneyJson.cs": {
+  "component": "money",
+  "sha256": "4c450379ac222ae57e1f1ca38fded3c23c6434236287e99d8df6bb5c16d7bdf1"
+ },
  "tests/Inventory.Tests/ScriptedHandler.cs": {
   "component": "upstream-client",
   "sha256": "d1354567d7d38f836cb362a72ec88b579bb16cc99082d1829277d8481339a46c"
+ },
+ "tests/Inventory.Tests/ScriptedReader.cs": {
+  "component": "snapshot-source",
+  "sha256": "80d91e87e18c78dc507adf729e1270b562d28913a5063e9dae804df159f0a5cd"
+ },
+ "tests/Inventory.Tests/SnapshotChecks.cs": {
+  "component": "snapshot-source",
+  "sha256": "9864724293468c75089b2a660b675159b4db179e1f0d15cc5dacf4c4ea79a46e"
  },
  "tests/Inventory.Tests/StalledContent.cs": {
   "component": "upstream-client",

@@ -1,0 +1,104 @@
+FILE src/Inventory.Api/Snapshots/SnapshotSource.cs
+NAMESPACE Inventory.Api
+CLASS public sealed SnapshotSource : ISnapshotSource
+INJECT ISnapshotReader reader
+INJECT ISnapshotCache cache
+INJECT IRefreshGate gate
+INJECT ISnapshotDeadline deadline
+METHOD public async Task<ReadResult> GetAsync(CancellationToken cancellationToken)
+  DO cancellationToken.ThrowIfCancellationRequested()
+  IF _cache.TryGet(out var cached) RETURN new ReadResult(cached, null)
+  RETURN await _deadline.RunAsync(token => _gate.ExclusiveAsync(RefreshAsync, token), cancellationToken)
+METHOD private async Task<ReadResult> RefreshAsync(CancellationToken cancellationToken)
+  IF _cache.TryGet(out var cached) RETURN new ReadResult(cached, null)
+  LET result = await _reader.ReadAsync(cancellationToken)
+  IF result.Snapshot is not null && !cancellationToken.IsCancellationRequested DO _cache.Store(result.Snapshot)
+  RETURN result
+FACT A_snapshot_that_arrives_after_the_deadline_is_not_stored
+  LET time = new FakeTimeProvider()
+  LET reader = new LateReader(time, new ReadResult(new InventoryResponse([], []), null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, time, 3600, gate)
+  EXPECT (await source.GetAsync(CancellationToken.None)) == new ReadResult(null, new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0))
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT A_cached_snapshot_is_returned_without_reading
+  LET reader = new ScriptedReader(new ReadResult(new InventoryResponse([], []), null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  LET first = await source.GetAsync(CancellationToken.None)
+  LET second = await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 1
+  EXPECT ReferenceEquals(first.Snapshot, second.Snapshot)
+FACT A_cached_snapshot_is_served_while_another_refresh_holds_the_gate
+  LET reader = new ScriptedReader(new ReadResult(new InventoryResponse([], []), null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  LET held = new TaskCompletionSource<int>()
+  LET holder = gate.ExclusiveAsync(_ => held.Task, CancellationToken.None)
+  LET served = await source.GetAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT served.Snapshot is not null
+  DO held.SetResult(0)
+  DO await holder
+FACT A_failure_is_returned_and_not_stored
+  LET reader = new ScriptedReader(new ReadResult(null, new CollectFailed(Problem.BadBody, 1, 0, 200)))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  EXPECT (await source.GetAsync(CancellationToken.None)).Failure == new CollectFailed(Problem.BadBody, 1, 0, 200)
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT A_snapshot_is_read_again_once_the_cache_window_ends
+  LET time = new FakeTimeProvider()
+  LET reader = new ScriptedReader(new ReadResult(new InventoryResponse([], []), null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, time, 60, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  DO time.Advance(TimeSpan.FromSeconds(60))
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT Concurrent_cache_misses_share_one_read
+  LET reader = new ScriptedReader(new ReadResult(new InventoryResponse([], []), null), held: true)
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  LET first = source.GetAsync(CancellationToken.None)
+  LET second = source.GetAsync(CancellationToken.None)
+  DO reader.Release()
+  LET answers = await Task.WhenAll(first, second)
+  EXPECT reader.Calls == 1
+  EXPECT ReferenceEquals(answers[0].Snapshot, answers[1].Snapshot)
+FACT A_caller_waiting_behind_another_read_is_refused_at_the_deadline
+  LET time = new FakeTimeProvider()
+  LET reader = new ScriptedReader(new ReadResult(new InventoryResponse([], []), null), held: true)
+  USING gate = new RefreshGate()
+  LET source = new SnapshotSource(reader, SnapshotChecks.Cache(time, 60), gate, SnapshotChecks.Deadline(time, 1000))
+  LET first = source.GetAsync(CancellationToken.None)
+  LET second = source.GetAsync(CancellationToken.None)
+  EXPECT second.IsCompleted == false
+  DO time.Advance(TimeSpan.FromSeconds(2))
+  EXPECT await second == new ReadResult(null, new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0))
+  EXPECT await first == new ReadResult(null, new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0))
+FACT A_caller_cancelled_during_a_successful_read_gets_cancellation_and_nothing_is_cached
+  USING caller = new CancellationTokenSource()
+  LET reader = new CancellingReader(caller, new ReadResult(new InventoryResponse([], []), null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  EXPECT OperationCanceledException FROM await source.GetAsync(caller.Token)
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT A_cancelled_caller_is_refused_even_when_a_snapshot_is_cached
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(new ScriptedReader(new ReadResult(new InventoryResponse([], []), null)), new FakeTimeProvider(), 60, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT OperationCanceledException FROM await source.GetAsync(new CancellationToken(true))
+FACT A_cache_window_of_zero_reads_on_every_call
+  LET reader = new ScriptedReader(new ReadResult(new InventoryResponse([], []), null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 0, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+THROWS ArgumentNullException new SnapshotSource(null!, SnapshotChecks.Cache(TimeProvider.System, 60), new RefreshGate(), SnapshotChecks.Deadline(TimeProvider.System, 1000))
+THROWS ArgumentNullException new SnapshotSource(new ScriptedReader(new ReadResult(null, null)), null!, new RefreshGate(), SnapshotChecks.Deadline(TimeProvider.System, 1000))
+THROWS ArgumentNullException new SnapshotSource(new ScriptedReader(new ReadResult(null, null)), SnapshotChecks.Cache(TimeProvider.System, 60), null!, SnapshotChecks.Deadline(TimeProvider.System, 1000))
+THROWS ArgumentNullException new SnapshotSource(new ScriptedReader(new ReadResult(null, null)), SnapshotChecks.Cache(TimeProvider.System, 60), new RefreshGate(), null!)

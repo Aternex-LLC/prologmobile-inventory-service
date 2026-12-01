@@ -1,0 +1,14 @@
+FILE src/Inventory.Api/Money/MoneyServices.cs
+NAMESPACE Inventory.Api
+CLASS public static MoneyServices
+METHOD public static IServiceCollection AddMoney(IServiceCollection services)
+  DO services.AddSingleton<IMoneyFormatter, UsdFormatter>()
+  DO services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new MoneyJsonConverter()))
+  RETURN services
+FACT Money_services_are_registered
+  LET services = MoneyServices.AddMoney(new ServiceCollection())
+  USING provider = services.BuildServiceProvider()
+  EXPECT provider.GetRequiredService<IMoneyFormatter>() is UsdFormatter
+  LET converter = Assert.Single(provider.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions.Converters)
+  EXPECT converter is MoneyJsonConverter
+THROWS ArgumentNullException MoneyServices.AddMoney(null!)

@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Snapshots/IRefreshGate.cs
+NAMESPACE Inventory.Api
+INTERFACE public IRefreshGate
+METHOD Task<T> ExclusiveAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)

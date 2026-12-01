@@ -1,0 +1,13 @@
+FILE tests/Inventory.Tests/CancellingReader.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed CancellingReader : ISnapshotReader
+FIELD private readonly CancellationTokenSource _caller
+FIELD private readonly ReadResult _result
+CTOR public (CancellationTokenSource caller, ReadResult result)
+  SET _caller = caller
+  SET _result = result
+PROP public int Calls { get; private set; }
+METHOD public async Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+  SET Calls = Calls + 1
+  AWAIT _caller.CancelAsync()
+  RETURN _result

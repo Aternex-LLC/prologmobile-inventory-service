@@ -1,0 +1,16 @@
+FILE src/Inventory.Api/Money/UsdFormatter.cs
+USING Inventory.Api.Common
+NAMESPACE Inventory.Api
+CLASS public sealed UsdFormatter : IMoneyFormatter
+METHOD public string Display(decimal amount)
+  RETURN amount.AsFormattedUsd(new[] { amount }.MoneyPlaces())
+EXAMPLE new UsdFormatter().Display(1800m) == "$1,800.00"
+EXAMPLE new UsdFormatter().Display(1799.88m) == "$1,799.88"
+EXAMPLE new UsdFormatter().Display(0.125m) == "$0.125"
+EXAMPLE new UsdFormatter().Display(12.345m) == "$12.345"
+EXAMPLE new UsdFormatter().Display(1.23456789m) == "$1.234568"
+EXAMPLE new UsdFormatter().Display(0m) == "$0.00"
+EXAMPLE new UsdFormatter().Display(1234567.5m) == "$1,234,567.50"
+EXAMPLE new UsdFormatter().Display(-1234.5m) == "-$1,234.50"
+EXAMPLE new UsdFormatter().Display(-0.005m) == "-$0.005"
+EXAMPLE new UsdFormatter().Display(-0.0000004m) == "$0.000000"

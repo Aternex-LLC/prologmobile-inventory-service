@@ -1,0 +1,43 @@
+FILE src/Inventory.Api/Snapshots/SnapshotCache.cs
+USING System.Diagnostics.CodeAnalysis
+NAMESPACE Inventory.Api
+CLASS public sealed SnapshotCache : ISnapshotCache
+FIELD private CachedSnapshot? _latest
+INJECT TimeProvider time
+OPTIONS SnapshotOptions options
+METHOD public bool TryGet([NotNullWhen(true)] out InventoryResponse? snapshot)
+  LET latest = Volatile.Read(ref _latest)
+  LET fresh = IsFresh(latest)
+  SET snapshot = fresh ? latest!.Snapshot : null
+  RETURN fresh
+METHOD public void Store(InventoryResponse snapshot)
+  GUARD snapshot NOT NULL
+  DO Volatile.Write(ref _latest, new CachedSnapshot(snapshot, _time.GetTimestamp()))
+METHOD private bool IsFresh(CachedSnapshot? latest)
+  RETURN latest is not null && _time.GetElapsedTime(latest.Stamp) < TimeSpan.FromSeconds(_options.CacheSeconds)
+FACT A_stored_snapshot_is_served_until_the_cache_window_ends
+  LET time = new FakeTimeProvider()
+  LET cache = SnapshotChecks.Cache(time, 60)
+  LET snapshot = new InventoryResponse([], [])
+  DO cache.Store(snapshot)
+  EXPECT cache.TryGet(out var first) && ReferenceEquals(first, snapshot)
+  DO time.Advance(TimeSpan.FromSeconds(59))
+  EXPECT cache.TryGet(out var later) && ReferenceEquals(later, snapshot)
+  DO time.Advance(TimeSpan.FromSeconds(1))
+  EXPECT cache.TryGet(out var expired) == false
+  EXPECT expired == null
+FACT A_snapshot_stored_later_replaces_the_earlier_one
+  LET cache = SnapshotChecks.Cache(new FakeTimeProvider(), 60)
+  LET newer = new InventoryResponse([], [])
+  DO cache.Store(new InventoryResponse([], []))
+  DO cache.Store(newer)
+  EXPECT cache.TryGet(out var served) && ReferenceEquals(served, newer)
+FACT Nothing_is_served_before_a_snapshot_is_stored
+  EXPECT SnapshotChecks.Cache(new FakeTimeProvider(), 60).TryGet(out _) == false
+FACT A_cache_window_of_zero_turns_caching_off
+  LET cache = SnapshotChecks.Cache(new FakeTimeProvider(), 0)
+  DO cache.Store(new InventoryResponse([], []))
+  EXPECT cache.TryGet(out _) == false
+THROWS ArgumentNullException new SnapshotCache(null!, Options.Create(new SnapshotOptions()))
+THROWS ArgumentNullException new SnapshotCache(new FakeTimeProvider(), null!)
+THROWS ArgumentNullException SnapshotChecks.Cache(new FakeTimeProvider(), 60).Store(null!)

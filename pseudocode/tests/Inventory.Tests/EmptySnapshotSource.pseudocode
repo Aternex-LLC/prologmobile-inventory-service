@@ -1,0 +1,5 @@
+FILE tests/Inventory.Tests/EmptySnapshotSource.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed EmptySnapshotSource(bool returnNull = false) : ISnapshotSource
+METHOD public Task<ReadResult> GetAsync(CancellationToken cancellationToken)
+  RETURN Task.FromResult(returnNull ? null! : new ReadResult(null, null))
