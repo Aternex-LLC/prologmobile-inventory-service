@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Snapshots/ISnapshotReader.cs
+NAMESPACE Inventory.Api
+INTERFACE public ISnapshotReader
+METHOD Task<ReadResult> ReadAsync(CancellationToken cancellationToken)

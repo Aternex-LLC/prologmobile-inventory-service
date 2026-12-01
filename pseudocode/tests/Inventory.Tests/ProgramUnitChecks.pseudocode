@@ -1,0 +1,33 @@
+FILE tests/Inventory.Tests/ProgramUnitChecks.cs
+NAMESPACE Inventory.Tests
+CLASS public static ProgramUnitChecks
+FACT HttpClient_logging_is_filtered_below_warning
+  AWAIT USING app = Inventory.Api.Program.CreateApp([])
+  LET logger = app.Services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("System.Net.Http.HttpClient.Example")
+  EXPECT logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information) == false
+  EXPECT logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning) == true
+  LET other = app.Services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Inventory.Api.Other")
+  EXPECT other.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information) == true
+FACT HandleAsync_refuses_a_missing_endpoint
+  EXPECT ArgumentNullException FROM await Inventory.Api.Program.HandleAsync(null!, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+FACT HandleAsync_accepts_a_valid_endpoint
+  USING gate = new RefreshGate()
+  LET endpoint = Endpoints.Create(new FixedCollector(new CollectFailed(Problem.ConflictingRecord, 2, 17, 0)), gate)
+  LET result = await Inventory.Api.Program.HandleAsync(endpoint, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result is ProblemHttpResult
+  EXPECT ((ProblemHttpResult)result).StatusCode == 502
+  EXPECT ((ProblemHttpResult)result).ProblemDetails.Extensions["problem"] == (object?)"ConflictingRecord"
+  LET details = ((ProblemHttpResult)result).ProblemDetails
+  EXPECT details.Extensions.Keys.ToArray().SequenceEqual(new[] { "problem" }) == true
+  EXPECT details.Detail == null
+  EXPECT details.Instance == null
+  LET body = System.Text.Json.JsonSerializer.SerializeToElement(details)
+  EXPECT body.EnumerateObject().Select(property => property.Name).Except(new[] { "type", "title", "status", "traceId", "problem" }).Any() == false
+FACT CustomizeProblemDetails_throws_for_null_context
+  EXPECT ArgumentNullException FROM Inventory.Api.Program.CustomizeProblemDetails(null!)
+FACT CustomizeProblemDetails_accepts_a_valid_context
+  LET http = new DefaultHttpContext()
+  DO http.Features.Set<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>(new Microsoft.AspNetCore.Diagnostics.ExceptionHandlerFeature { Error = new InvalidOperationException() })
+  LET context = new Microsoft.AspNetCore.Http.ProblemDetailsContext { HttpContext = http, ProblemDetails = new Microsoft.AspNetCore.Mvc.ProblemDetails() }
+  DO Inventory.Api.Program.CustomizeProblemDetails(context)
+  EXPECT context.ProblemDetails.Extensions["problem"] == (object?)nameof(Problem.UnexpectedError)

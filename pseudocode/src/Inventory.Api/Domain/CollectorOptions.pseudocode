@@ -1,0 +1,20 @@
+FILE src/Inventory.Api/Domain/CollectorOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Api
+CLASS public sealed CollectorOptions
+CONST public string SectionName = "Collector"
+ATTR Range(PageRules.MinPageSize, PageRules.MaxPageSize)
+PROP public int PageSize { get; set; } = 25
+ATTR Range(1, 1000000)
+PROP public int MaxPages { get; set; } = 1000
+EXAMPLE new CollectorOptions().PageSize == 25
+EXAMPLE new CollectorOptions().MaxPages == 1000
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 0 }) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 1 }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 25 }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = PageRules.MaxPageSize }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = PageRules.MaxPageSize + 1 }) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { MaxPages = 0 }) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { MaxPages = 1 }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { MaxPages = 1000000 }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { MaxPages = 1000001 }) == false

@@ -1,0 +1,15 @@
+FILE tests/Inventory.Tests/StalledContent.cs
+USING System.Net
+NAMESPACE Inventory.Tests
+CLASS public sealed StalledContent : HttpContent
+FIELD private readonly TaskCompletionSource? _bodyStarted
+CTOR public (TaskCompletionSource? bodyStarted = null)
+  SET _bodyStarted = bodyStarted
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+  RETURN SerializeToStreamAsync(stream, context, CancellationToken.None)
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+  DO _bodyStarted?.TrySetResult()
+  RETURN Task.Delay(Timeout.Infinite, cancellationToken)
+METHOD protected override bool TryComputeLength(out long length)
+  SET length = 0
+  RETURN false

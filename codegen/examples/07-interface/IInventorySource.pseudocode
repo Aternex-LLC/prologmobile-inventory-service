@@ -1,0 +1,6 @@
+FILE Examples/Interfaces/IInventorySource.cs
+USING Examples.Records
+NAMESPACE Examples.Interfaces
+INTERFACE public IInventorySource
+PROP string Name { get; }
+METHOD Task<IReadOnlyList<InventoryLine>> GetLinesAsync(int page, CancellationToken cancellationToken)

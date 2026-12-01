@@ -1,0 +1,20 @@
+FILE src/Inventory.Api/Snapshots/SnapshotOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Api
+CLASS public sealed SnapshotOptions
+CONST public string SectionName = "Snapshot"
+ATTR Range(0, 86400)
+PROP public int CacheSeconds { get; set; } = 60
+ATTR Range(1000, 3600000)
+PROP public int SnapshotTimeoutMs { get; set; } = 120000
+EXAMPLE new SnapshotOptions().CacheSeconds == 60
+EXAMPLE new SnapshotOptions().SnapshotTimeoutMs == 120000
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions()) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = 0 }) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = -1 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = 86401 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 999 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 3600001 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = 86400 }) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 1000 }) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 3600000 }) == true

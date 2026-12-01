@@ -1,0 +1,28 @@
+FILE tests/Inventory.Tests/Calls.cs
+USING System.Net
+USING Inventory.Api
+NAMESPACE Inventory.Tests
+CLASS public static Calls
+METHOD public static async Task<HttpResponseMessage> MockGetAsync(Servers mock, string query, string? key = Servers.MockKey, string header = "X-Client-Key", CancellationToken cancellationToken = default)
+  USING request = new HttpRequestMessage()
+  DO ConfigureRequest(request, mock.App.Urls.First(), query, key, header)
+  USING client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) }
+  RETURN await client.SendAsync(request, cancellationToken).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken)
+METHOD internal static void ConfigureRequest(HttpRequestMessage request, string baseAddress, string query, string? key, string header)
+  SET request.Method = HttpMethod.Get
+  SET request.RequestUri = MockRequestAddress.Build(baseAddress, query)
+  IF key is not null && !request.Headers.TryAddWithoutValidation(header, key) THROW new ArgumentException("Could not add the request header.", nameof(header))
+METHOD public static async Task<System.Net.HttpStatusCode> MockStatusAsync(Servers mock, string query, string? key = Servers.MockKey, string header = "X-Client-Key")
+  USING response = await MockGetAsync(mock, query, key, header)
+  RETURN response.StatusCode
+FACT Mock_get_request_uses_the_address_and_optional_key_header
+  USING withKey = new HttpRequestMessage()
+  USING withoutKey = new HttpRequestMessage()
+  DO Calls.ConfigureRequest(withKey, "http://127.0.0.1:1234", "?page=2&pageSize=5", "key", "X-Client-Key")
+  DO Calls.ConfigureRequest(withoutKey, "http://127.0.0.1:1234", "", null, "X-Client-Key")
+  EXPECT withKey.RequestUri == MockRequestAddress.Build("http://127.0.0.1:1234", "?page=2&pageSize=5")
+  EXPECT withKey.Method == HttpMethod.Get
+  EXPECT withoutKey.RequestUri == MockRequestAddress.Build("http://127.0.0.1:1234", "")
+  EXPECT withKey.Headers.GetValues("X-Client-Key").Single() == "key"
+  EXPECT withoutKey.Headers.Contains("X-Client-Key") == false
+  EXPECT ArgumentException FROM Calls.ConfigureRequest(withoutKey, "http://127.0.0.1:1234", "", "key", "Bad Header")

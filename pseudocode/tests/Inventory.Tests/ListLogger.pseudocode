@@ -1,0 +1,23 @@
+FILE tests/Inventory.Tests/ListLogger.cs
+USING Microsoft.Extensions.Logging
+NAMESPACE Inventory.Tests
+CLASS public sealed ListLogger<T> : ILogger<T>
+PROP public List<string> Messages { get; } = []
+PROP public List<LogLevel> Levels { get; } = []
+PROP public List<Exception?> Exceptions { get; } = []
+PROP public List<IReadOnlyList<KeyValuePair<string, object?>>> States { get; } = []
+METHOD public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+  RETURN null
+METHOD public bool IsEnabled(LogLevel logLevel)
+  RETURN true
+METHOD public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+  DO States.Add(state is IReadOnlyList<KeyValuePair<string, object?>> fields ? [.. fields] : [])
+  DO Messages.Add(formatter(state, exception))
+  DO Levels.Add(logLevel)
+  DO Exceptions.Add(exception)
+FACT Log_preserves_level_and_exception
+  LET logger = new ListLogger<object>()
+  LET error = new InvalidOperationException("failure")
+  DO logger.Log(LogLevel.Error, new EventId(1), "state", error, (state, exception) => state)
+  EXPECT logger.Levels.Single() == LogLevel.Error
+  EXPECT ReferenceEquals(logger.Exceptions.Single(), error)

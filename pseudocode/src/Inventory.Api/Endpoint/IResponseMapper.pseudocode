@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Endpoint/IResponseMapper.cs
+NAMESPACE Inventory.Api
+INTERFACE public IResponseMapper
+METHOD InventoryResponse Map(AggregateResult result)

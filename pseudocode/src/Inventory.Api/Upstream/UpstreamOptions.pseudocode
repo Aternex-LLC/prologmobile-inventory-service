@@ -1,0 +1,60 @@
+FILE src/Inventory.Api/Upstream/UpstreamOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Api
+CLASS public sealed UpstreamOptions
+CONST public string SectionName = "Upstream"
+ATTR Required
+PROP public Uri? BaseUrl { get; set; }
+ATTR Required
+PROP public string? ApiKey { get; set; }
+ATTR Required
+PROP public string ApiKeyHeader { get; set; } = "X-Api-Key"
+ATTR Range(10, 60000)
+PROP public int AttemptTimeoutMs { get; set; } = 5000
+ATTR Range(100, 600000)
+PROP public int TotalTimeoutMs { get; set; } = 30000
+ATTR Range(1, 10000)
+PROP public int RetryDelayMs { get; set; } = 200
+ATTR Range(1, 10)
+PROP public int MaxRetryAttempts { get; set; } = 3
+ATTR Range(2, 100000)
+PROP public int CircuitMinimumThroughput { get; set; } = 100
+ATTR Range(1, 10000)
+PROP public int ConcurrencyLimit { get; set; } = 1000
+ATTR Range(1024, 104857600)
+PROP public int MaxResponseBytes { get; set; } = 1048576
+EXAMPLE new UpstreamOptions().MaxResponseBytes == 1048576
+EXAMPLE UpstreamClientChecks.IsValid(UpstreamClientChecks.Options(100, 3000, 1000)) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxRetryAttempts = 11 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxResponseBytes = 100 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", AttemptTimeoutMs = 5 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/") }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", AttemptTimeoutMs = 9 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", AttemptTimeoutMs = 60001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", TotalTimeoutMs = 99 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", TotalTimeoutMs = 600001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", RetryDelayMs = 0 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", RetryDelayMs = 10001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxRetryAttempts = 0 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", CircuitMinimumThroughput = 1 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", CircuitMinimumThroughput = 100001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", ConcurrencyLimit = 0 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", ConcurrencyLimit = 10001 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxResponseBytes = 1023 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", MaxResponseBytes = 104857601 }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { ApiKey = "k" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("http://u.test/"), ApiKey = "k", ApiKeyHeader = "" }) == false
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, AttemptTimeoutMs = 10 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, AttemptTimeoutMs = 60000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", AttemptTimeoutMs = 50, TotalTimeoutMs = 100 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", AttemptTimeoutMs = 50, TotalTimeoutMs = 600000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, RetryDelayMs = 1 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, RetryDelayMs = 10000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxRetryAttempts = 1 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxRetryAttempts = 10 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, CircuitMinimumThroughput = 2 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, CircuitMinimumThroughput = 100000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, ConcurrencyLimit = 1 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, ConcurrencyLimit = 10000 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxResponseBytes = 1024 }) == true
+EXAMPLE UpstreamClientChecks.IsValid(new UpstreamOptions { BaseUrl = new Uri("https://u.test/"), ApiKey = "k", TotalTimeoutMs = 100000, MaxResponseBytes = 104857600 }) == true

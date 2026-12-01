@@ -1,0 +1,30 @@
+FILE src/Inventory.Api/Endpoint/ProblemDiagnostics.cs
+NAMESPACE Inventory.Api
+CLASS internal static ProblemDiagnostics
+METHOD public static string Describe(CollectFailed failed)
+  GUARD failed NOT NULL
+  IF !ProblemDefinitions.HasContext(failed.Problem) RETURN failed.Problem.ToString()
+  RETURN failed.Problem.ToString() + PagePart(failed.Page) + RecordPart(failed.RecordId) + StatusPart(failed.Status)
+METHOD private static string PagePart(int page)
+  RETURN page > 0 ? $" at page {page}" : ""
+METHOD private static string RecordPart(int recordId)
+  RETURN recordId > 0 ? $", record {recordId}" : ""
+METHOD private static string StatusPart(int status)
+  RETURN status > 0 ? $", upstream status {status}" : ""
+FACT Every_defined_problem_is_described
+  FOREACH problem in Enum.GetValues<Problem>()
+    EXPECT ProblemDiagnostics.Describe(new CollectFailed(problem, 0, 0, 0)) == problem.ToString()
+  END
+FACT Every_defined_problem_is_described_with_context_when_applicable
+  FOREACH problem in Enum.GetValues<Problem>()
+    EXPECT ProblemDiagnostics.Describe(new CollectFailed(problem, 2, 7, 503)) == (ProblemDefinitions.HasContext(problem) ? problem.ToString() + " at page 2, record 7, upstream status 503" : problem.ToString())
+  END
+FACT Contextual_problem_includes_all_context
+  EXPECT ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 2, 7, 503)) == "UpstreamStatus at page 2, record 7, upstream status 503"
+THROWS ArgumentNullException ProblemDiagnostics.Describe(null!)
+THROWS ArgumentOutOfRangeException ProblemDiagnostics.Describe(new CollectFailed((Problem)999, 0, 0, 0))
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 1, 1, 1)) == "UpstreamStatus at page 1, record 1, upstream status 1"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, -1, -1, -1)) == "UpstreamStatus"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0)) == "SnapshotTimeout"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.UpstreamStatus, 2, 7, 503)) == "UpstreamStatus at page 2, record 7, upstream status 503"
+EXAMPLE ProblemDiagnostics.Describe(new CollectFailed(Problem.ValueOverflow, 2, 7, 503)) == "ValueOverflow"

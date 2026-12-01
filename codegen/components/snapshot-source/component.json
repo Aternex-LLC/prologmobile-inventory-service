@@ -1,0 +1,35 @@
+{
+ "summary": "Serves one snapshot per cache window. Proven by its tests: the cache never hands out an expired snapshot (served at 59 s, refused at 60 s, monotonic clock); concurrent misses share one read behind a gate that rechecks the cache; one deadline covers the wait for the gate, the recheck and the read; a late snapshot is never stored; a caller cancelled while waiting or reading gets cancellation, never a result; failures are returned and never cached; options are validated at start, tested on both sides.",
+ "params": {
+  "Ns": "namespace of the service types",
+  "Folder": "source folder of the service project",
+  "TestsFolder": "source folder of the test project",
+  "TestsNs": "namespace of the test project",
+  "Section": "configuration section holding SnapshotOptions",
+  "Snapshot": "type of the snapshot served",
+  "Failure": "type describing why a read failed",
+  "LateFailure": "expression of type Failure returned when the deadline passes",
+  "SampleSnapshot": "expression building a snapshot, for tests",
+  "SampleFailure": "expression building a failure, for tests"
+ },
+ "requires": [
+  "{{Snapshot}}",
+  "{{Failure}}"
+ ],
+ "packages": {
+  "service": [],
+  "tests": [
+   "Microsoft.Extensions.TimeProvider.Testing"
+  ]
+ },
+ "usings": {
+  "service": [],
+  "tests": [
+   "{{Ns}}",
+   "Microsoft.Extensions.Configuration",
+   "Microsoft.Extensions.DependencyInjection",
+   "Microsoft.Extensions.Options",
+   "Microsoft.Extensions.Time.Testing"
+  ]
+ }
+}

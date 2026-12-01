@@ -1,0 +1,22 @@
+FILE src/Inventory.Api/Snapshots/SnapshotServices.cs
+USING Microsoft.Extensions.DependencyInjection.Extensions
+NAMESPACE Inventory.Api
+CLASS public static SnapshotServices
+METHOD public static IServiceCollection AddSnapshotSource<TReader>(IServiceCollection services) where TReader : class, ISnapshotReader
+  DO services.AddOptions<SnapshotOptions>().BindConfiguration(SnapshotOptions.SectionName).ValidateDataAnnotations().ValidateOnStart()
+  DO services.TryAddSingleton(TimeProvider.System)
+  DO services.AddSingleton<ISnapshotCache, SnapshotCache>()
+  DO services.AddSingleton<IRefreshGate, RefreshGate>()
+  DO services.AddSingleton<ISnapshotDeadline, SnapshotDeadline>()
+  DO services.AddTransient<ISnapshotReader, TReader>()
+  DO services.AddTransient<ISnapshotSource, SnapshotSource>()
+  RETURN services
+FACT The_snapshot_source_is_registered_with_its_parts
+  LET services = SnapshotServices.AddSnapshotSource<ScriptedReader>(new ServiceCollection().AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton(new ReadResult(null, null)))
+  USING provider = services.BuildServiceProvider()
+  EXPECT provider.GetRequiredService<ISnapshotSource>() is SnapshotSource
+FACT Snapshot_options_out_of_range_stop_the_start
+  LET configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Snapshot:CacheSeconds"] = "-1" }).Build()
+  LET services = SnapshotServices.AddSnapshotSource<ScriptedReader>(new ServiceCollection().AddSingleton<IConfiguration>(configuration))
+  USING provider = services.BuildServiceProvider()
+  EXPECT OptionsValidationException FROM provider.GetRequiredService<IStartupValidator>().Validate()

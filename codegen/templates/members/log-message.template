@@ -1,0 +1,2 @@
+[LoggerMessage(Level = LogLevel.{{level}}, Message = {{template}})]
+private partial void Log{{name}}({{parameters}});

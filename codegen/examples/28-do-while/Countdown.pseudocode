@@ -1,0 +1,11 @@
+FILE Examples/Loops/Countdown.cs
+NAMESPACE Examples.Loops
+CLASS public static Countdown
+METHOD public static IReadOnlyList<int> From(int start)
+  GUARD start NOT NEGATIVE
+  LET values = new List<int>()
+  DO
+    DO values.Add(start)
+    DO start--
+  END WHILE start >= 0
+  RETURN values

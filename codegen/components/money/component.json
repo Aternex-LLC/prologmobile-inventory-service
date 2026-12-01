@@ -1,0 +1,28 @@
+{
+ "summary": "US-dollar money handling on top of the template's MoneyExtensions. Proven by its tests: values are read exactly as the source sends them; JSON numbers and display strings carry the value's own places (at least 2, at most 6), rounded once away from zero, negatives and negative midpoints included; registration is null-guarded.",
+ "params": {
+  "Ns": "namespace of the service types",
+  "Folder": "source folder of the service project",
+  "TestsFolder": "source folder of the test project",
+  "TestsNs": "namespace of the test project",
+  "CommonNs": "namespace of the template's shared helpers (MoneyExtensions)"
+ },
+ "requires": [
+  "MoneyExtensions"
+ ],
+ "packages": {
+  "service": [],
+  "tests": []
+ },
+ "usings": {
+  "service": [
+   "Microsoft.Extensions.DependencyInjection"
+  ],
+  "tests": [
+   "{{Ns}}",
+   "Microsoft.Extensions.DependencyInjection",
+   "Microsoft.Extensions.Options",
+   "System.Text.Json"
+  ]
+ }
+}

@@ -1,0 +1,14 @@
+FILE Examples/StaticClasses/PriceMath.cs
+NAMESPACE Examples.StaticClasses
+CLASS public static PriceMath
+CONST public int Decimals = 2
+METHOD public static decimal ApplyDiscount(decimal price, decimal percent)
+  LET rate = 0m
+  IF percent >= 100m
+    SET rate = 1m
+  ELSE IF percent > 0m
+    SET rate = percent / 100m
+  ELSE
+    SET rate = 0m
+  END
+  RETURN decimal.Round(price * (1m - rate), Decimals, MidpointRounding.ToEven)

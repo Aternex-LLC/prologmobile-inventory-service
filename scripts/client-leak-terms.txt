@@ -1,0 +1,20 @@
+8-hour
+8hr
+\bprevious build
+\bearlier build
+\bbuild [0-9]\b
+reference (version|implementation)
+build workspace
+compare_8hr
+resolutions\.json
+\bCodex\b
+\bClaude\b
+\bGoose\b
+\bMiMo\b
+\bKimi\b
+\bQwen\b
+\bMiniMax\b
+\bDeepSeek\b
+\bLuna\b
+\bOpus\b
+\bSonnet\b

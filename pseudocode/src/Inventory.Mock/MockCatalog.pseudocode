@@ -1,0 +1,163 @@
+FILE src/Inventory.Mock/MockCatalog.cs
+USING System.Globalization
+USING Inventory.Api
+NAMESPACE Inventory.Mock
+CLASS public static MockCatalog
+FIELD private static readonly string[] Categories = ["Electronics", "Furniture", "Grocery", "Office", "Tools", "Toys"]
+FIELD private static readonly DateTimeOffset Start = new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero)
+METHOD public static IReadOnlyList<SourceRecord> Records(int count)
+  GUARD count IN 0..1000000
+  RETURN Enumerable.Range(1, count).Select(Record).ToList().AsReadOnly()
+METHOD public static SourceRecord Record(int index)
+  GUARD index IN 1..1000000
+  RETURN new SourceRecord(1000 + index, $"Item {index:D3}", Categories[index % Categories.Length], Price(index), Quantity(index), LastUpdated(index))
+METHOD private static decimal Price(int index)
+  RETURN 1m + ((index * 37) % 5000 / 100m) + (index % 7 == 0 ? 0.005m : 0m)
+METHOD private static int Quantity(int index)
+  RETURN index % 5 == 0 ? 0 : index % 23
+METHOD private static string LastUpdated(int index)
+  RETURN Start.AddMinutes((index * 97) % 2000).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
+METHOD public static RecordPage Page(IReadOnlyList<SourceRecord> records, int page, int pageSize)
+  RETURN PageCore(records, () => records.Count, index => records[index], page, pageSize)
+METHOD public static RecordPage Page(LazyMockRecords records, int page, int pageSize)
+  RETURN PageCore(records, () => records.Count, index => records[index], page, pageSize)
+METHOD private static RecordPage PageCore(object records, Func<int> getCount, Func<int, SourceRecord> record, int page, int pageSize)
+  GUARD records NOT NULL
+  GUARD page AT LEAST 1
+  GUARD pageSize IN PageRules.MinPageSize..PageRules.MaxPageSize
+  LET count = getCount()
+  LET offset = PageOffset(count, page, pageSize)
+  LET totalPages = (int)(((long)count + pageSize - 1) / pageSize)
+  RETURN new RecordPage(page, pageSize, totalPages, count, Enumerable.Range(offset, Math.Min(pageSize, count - offset)).Select(record).ToList().AsReadOnly())
+METHOD private static int PageOffset(int count, int page, int pageSize)
+  RETURN (int)Math.Min((long)(page - 1) * pageSize, count)
+FACT Catalog_rejects_page_size_below_the_minimum
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(MockCatalog.Records(1), 1, 0)
+FACT Both_page_overloads_return_equal_pages_for_the_same_records
+  LET eager = MockCatalog.Page(MockCatalog.Records(7), 2, 5)
+  LET lazy = MockCatalog.Page(new LazyMockRecords(7), 2, 5)
+  EXPECT lazy.Records!.SequenceEqual(eager.Records!) == true
+  EXPECT (lazy.Page, lazy.PageSize, lazy.TotalPages, lazy.TotalRecords) == (eager.Page, eager.PageSize, eager.TotalPages, eager.TotalRecords)
+FACT Catalog_page_returns_the_requested_slice
+  LET page = MockCatalog.Page(MockCatalog.Records(3), 2, 2)
+  EXPECT (page.Page, page.PageSize, page.TotalPages, page.TotalRecords) == (2, 2, 2, 3)
+  EXPECT page.Records!.Select(record => record!.Id).SequenceEqual(new int?[] { 1003 }) == true
+FACT Catalog_record_index_limits_are_enforced
+  LET low = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Record(0))
+  EXPECT low.ParamName == "index"
+  EXPECT low.ActualValue == (object)0
+  LET negative = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Record(-1))
+  EXPECT negative.ParamName == "index"
+  LET high = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Record(1000001))
+  EXPECT high.ParamName == "index"
+  EXPECT high.ActualValue == (object)1000001
+  EXPECT MockCatalog.Record(1000000).Id == 1001000
+FACT Catalog_count_upper_limit_is_enforced_before_creating_records
+  LET error = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Records(1000001))
+  EXPECT error.ParamName == "count"
+  EXPECT error.ActualValue == (object)1000001
+  EXPECT MockCatalog.Records(1000000).Count == 1000000
+EXAMPLE MockCatalog.Record(1) == new SourceRecord(1001, "Item 001", "Furniture", 1.37m, 1, "2026-09-01T01:37:00Z")
+EXAMPLE MockCatalog.Record(5).Category == "Toys"
+EXAMPLE MockCatalog.Record(6).Category == "Electronics"
+EXAMPLE MockCatalog.Record(7).Category == "Furniture"
+EXAMPLE MockCatalog.Record(20).LastUpdated == "2026-09-02T08:20:00Z"
+EXAMPLE MockCatalog.Record(21).LastUpdated == "2026-09-01T00:37:00Z"
+EXAMPLE MockCatalog.Record(7).Price == 3.595m
+EXAMPLE MockCatalog.Record(135).Price == 50.95m
+EXAMPLE MockCatalog.Record(136).Price == 1.32m
+EXAMPLE MockCatalog.Record(5).Quantity == 0
+EXAMPLE MockCatalog.Record(23).Quantity == 0
+EXAMPLE MockCatalog.Record(24).Quantity == 1
+EXAMPLE MockCatalog.Records(157).Count == 157
+FACT Catalog_records_cannot_be_mutated_through_a_list_interface
+  LET records = (IList<SourceRecord>)MockCatalog.Records(2)
+  EXPECT records.IsReadOnly == true
+  EXPECT NotSupportedException FROM records.Add(MockCatalog.Record(3))
+  EXPECT NotSupportedException FROM records[0] = MockCatalog.Record(3)
+  EXPECT records.Select(record => record.Id).SequenceEqual(new int?[] { 1001, 1002 }) == true
+FACT Page_records_are_a_read_only_snapshot
+  LET source = MockCatalog.Records(2).ToList()
+  LET records = (IList<SourceRecord?>)MockCatalog.Page(source, 1, 2).Records!
+  EXPECT records.IsReadOnly == true
+  EXPECT NotSupportedException FROM records.Add(MockCatalog.Record(3))
+  EXPECT NotSupportedException FROM records[0] = MockCatalog.Record(3)
+  DO source.Clear()
+  EXPECT records.Select(record => record!.Id).SequenceEqual(new int?[] { 1001, 1002 }) == true
+FACT A_negative_record_count_reports_the_rejected_value
+  LET error = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Records(-1))
+  EXPECT error.ParamName == "count"
+  EXPECT error.ActualValue == (object)(-1)
+FACT Catalog_lower_count_boundary_accepts_zero_and_rejects_negative_one
+  EXPECT MockCatalog.Records(0).Any() == false
+  LET error = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Records(-1))
+  EXPECT error.ParamName == "count"
+FACT Paging_minimum_arguments_and_derived_offset_boundaries
+  LET records = MockCatalog.Records(2)
+  LET first = MockCatalog.Page(records, 1, 1)
+  EXPECT first.Page == 1
+  EXPECT first.PageSize == 1
+  EXPECT first.Records!.Select(record => record!.Id).SequenceEqual(new int?[] { 1001 }) == true
+  EXPECT MockCatalog.Page(records, 2, 1).Records!.Select(record => record!.Id).SequenceEqual(new int?[] { 1002 }) == true
+  EXPECT MockCatalog.Page(records, 3, 1).Records!.Any() == false
+  EXPECT MockCatalog.Page(records, 4, 1).Records!.Any() == false
+  LET pageError = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Page(records, 0, 1))
+  EXPECT pageError.ParamName == "page"
+  LET sizeError = Assert.Throws<ArgumentOutOfRangeException>(() => MockCatalog.Page(records, 1, 0))
+  EXPECT sizeError.ParamName == "pageSize"
+FACT An_empty_catalog_has_no_records_and_zero_page_totals
+  LET records = MockCatalog.Records(0)
+  LET page = MockCatalog.Page(records, 1, 5)
+  EXPECT records.Any() == false
+  EXPECT page.Records!.Any() == false
+  EXPECT (page.Page, page.PageSize, page.TotalPages, page.TotalRecords) == (1, 5, 0, 0)
+EXAMPLE MockCatalog.Page(MockCatalog.Records(7), 2, 5) is { Page: 2, PageSize: 5, TotalPages: 2, TotalRecords: 7 }
+EXAMPLE MockCatalog.Page(MockCatalog.Records(10), 2, 5).TotalPages == 2
+EXAMPLE MockCatalog.Page(MockCatalog.Records(7), 1, PageRules.MaxPageSize).TotalPages == 1
+THROWS ArgumentOutOfRangeException MockCatalog.Page(MockCatalog.Records(7), 1, PageRules.MaxPageSize + 1)
+THROWS ArgumentOutOfRangeException MockCatalog.Page(MockCatalog.Records(7), 1, int.MaxValue)
+EXAMPLE MockCatalog.Page(MockCatalog.Records(7), 1, 5).Records!.Select(record => record!.Id).ToArray().SequenceEqual(new int?[] { 1001, 1002, 1003, 1004, 1005 })
+EXAMPLE MockCatalog.Page(MockCatalog.Records(7), 2, 5).Records!.Select(record => record!.Id).ToArray().SequenceEqual(Enumerable.Range(6, 2).Select(index => MockCatalog.Record(index).Id))
+EXAMPLE MockCatalog.Page(MockCatalog.Records(7), 3, 5).Records!.Count is 0
+EXAMPLE MockCatalog.Page(MockCatalog.Records(157), 171798693, 25).Records!.Count is 0
+EXAMPLE MockCatalog.Page(MockCatalog.Records(7), 1, 5).Page == 1
+EXAMPLE MockCatalog.Page(MockCatalog.Records(7), 1, 1).PageSize == 1
+THROWS ArgumentOutOfRangeException MockCatalog.Page(MockCatalog.Records(7), 0, 5)
+THROWS ArgumentOutOfRangeException MockCatalog.Page(MockCatalog.Records(7), 1, 0)
+THROWS ArgumentNullException MockCatalog.Page((IReadOnlyList<SourceRecord>)null!, 1, 5)
+THROWS ArgumentNullException MockCatalog.Page((LazyMockRecords)null!, 1, 5)
+FACT Both_catalog_page_overloads_accept_empty_non_null_records_at_minimum_limits
+  LET eager = MockCatalog.Page(Array.Empty<SourceRecord>(), 1, PageRules.MinPageSize)
+  LET lazy = MockCatalog.Page(new LazyMockRecords(0), 1, PageRules.MinPageSize)
+  EXPECT (eager.Page, eager.PageSize, eager.TotalPages, eager.TotalRecords, eager.Records!.Count) == (1, 1, 0, 0, 0)
+  EXPECT (lazy.Page, lazy.PageSize, lazy.TotalPages, lazy.TotalRecords, lazy.Records!.Count) == (1, 1, 0, 0, 0)
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(new LazyMockRecords(0), 0, 1)
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(new LazyMockRecords(0), 1, 0)
+FACT Both_page_overloads_enforce_every_paging_boundary
+  LET eager = MockCatalog.Records(1)
+  LET lazy = new LazyMockRecords(1)
+  EXPECT ArgumentNullException FROM MockCatalog.Page((IReadOnlyList<SourceRecord>)null!, 1, PageRules.MinPageSize)
+  EXPECT ArgumentNullException FROM MockCatalog.Page((LazyMockRecords)null!, 1, PageRules.MinPageSize)
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(eager, 0, PageRules.MinPageSize)
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(lazy, 0, PageRules.MinPageSize)
+  DO Assert.Single(MockCatalog.Page(eager, 1, PageRules.MinPageSize).Records!)
+  DO Assert.Single(MockCatalog.Page(lazy, 1, PageRules.MinPageSize).Records!)
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(eager, 1, PageRules.MinPageSize - 1)
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(lazy, 1, PageRules.MinPageSize - 1)
+  EXPECT MockCatalog.Page(eager, 1, PageRules.MaxPageSize).PageSize == PageRules.MaxPageSize
+  EXPECT MockCatalog.Page(lazy, 1, PageRules.MaxPageSize).PageSize == PageRules.MaxPageSize
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(eager, 1, PageRules.MaxPageSize + 1)
+  EXPECT ArgumentOutOfRangeException FROM MockCatalog.Page(lazy, 1, PageRules.MaxPageSize + 1)
+FACT Both_page_overloads_accept_maximum_page_and_offsets_beyond_int_range
+  LET eager = MockCatalog.Records(1)
+  LET lazy = new LazyMockRecords(1)
+  DO Assert.Empty(MockCatalog.Page(eager, 85899346, 25).Records!)
+  DO Assert.Empty(MockCatalog.Page(eager, 85899347, 25).Records!)
+  DO Assert.Empty(MockCatalog.Page(lazy, 85899346, 25).Records!)
+  DO Assert.Empty(MockCatalog.Page(lazy, 85899347, 25).Records!)
+  EXPECT MockCatalog.Page(eager, int.MaxValue, PageRules.MaxPageSize).Page == int.MaxValue
+  EXPECT MockCatalog.Page(lazy, int.MaxValue, PageRules.MaxPageSize).Page == int.MaxValue
+LIMITS count MockCatalog.Records(_).Count
+LIMITS index MockCatalog.Record(_)
+LIMITS page MockCatalog.Page(MockCatalog.Records(7), _, 5)
+LIMITS pageSize MockCatalog.Page(MockCatalog.Records(7), 1, _)

@@ -1,0 +1,46 @@
+FILE src/Inventory.Api/Snapshots/RefreshGate.cs
+NAMESPACE Inventory.Api
+CLASS public sealed RefreshGate : IRefreshGate, IDisposable
+FIELD private readonly SemaphoreSlim _refresh = new(1, 1)
+METHOD public async Task<T> ExclusiveAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+  GUARD work NOT NULL
+  AWAIT _refresh.WaitAsync(cancellationToken)
+  TRY
+    RETURN await work(cancellationToken)
+  FINALLY
+    DO _refresh.Release()
+  END
+METHOD public void Dispose()
+  DO _refresh.Dispose()
+FACT Exclusive_work_runs_one_at_a_time
+  USING gate = new RefreshGate()
+  LET release = new TaskCompletionSource<int>()
+  LET first = gate.ExclusiveAsync(token => release.Task, CancellationToken.None)
+  LET second = gate.ExclusiveAsync(token => Task.FromResult(2), CancellationToken.None)
+  EXPECT second.IsCompleted == false
+  DO release.SetResult(1)
+  EXPECT await first == 1
+  EXPECT await second == 2
+FACT Waiting_for_exclusive_work_honours_the_callers_cancellation
+  USING gate = new RefreshGate()
+  EXPECT TaskCanceledException FROM await gate.ExclusiveAsync(token => Task.FromResult(1), new CancellationToken(true))
+FACT Exclusive_work_must_be_given
+  USING gate = new RefreshGate()
+  EXPECT ArgumentNullException FROM await gate.ExclusiveAsync<int>(null!, CancellationToken.None)
+FACT A_disposed_gate_refuses_exclusive_work
+  USING gate = new RefreshGate()
+  DO gate.Dispose()
+  EXPECT ObjectDisposedException FROM await gate.ExclusiveAsync(token => Task.FromResult(1), CancellationToken.None)
+FACT A_cancelled_queued_waiter_releases_no_permit_and_later_work_runs
+  USING gate = new RefreshGate()
+  LET release = new TaskCompletionSource<int>()
+  USING caller = new CancellationTokenSource()
+  LET first = gate.ExclusiveAsync(token => release.Task, CancellationToken.None)
+  LET second = gate.ExclusiveAsync(token => Task.FromResult(2), caller.Token)
+  AWAIT caller.CancelAsync()
+  EXPECT OperationCanceledException FROM await second
+  LET third = gate.ExclusiveAsync(token => Task.FromResult(3), CancellationToken.None)
+  EXPECT third.IsCompleted == false
+  DO release.SetResult(1)
+  EXPECT await first == 1
+  EXPECT await third == 3

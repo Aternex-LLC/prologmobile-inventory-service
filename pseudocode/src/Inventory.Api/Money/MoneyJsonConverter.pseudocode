@@ -1,0 +1,26 @@
+FILE src/Inventory.Api/Money/MoneyJsonConverter.cs
+USING System.Globalization
+USING Inventory.Api.Common
+USING System.Text.Json
+USING System.Text.Json.Serialization
+NAMESPACE Inventory.Api
+CLASS public sealed MoneyJsonConverter : JsonConverter<decimal>
+METHOD public override decimal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+  RETURN reader.GetDecimal()
+METHOD public override void Write(Utf8JsonWriter writer, decimal value, JsonSerializerOptions options)
+  GUARD writer NOT NULL
+  LET places = new[] { value }.MoneyPlaces()
+  DO writer.WriteRawValue(value.AsCurrency(places).ToString("F" + places.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
+FACT Money_is_written_with_its_own_places_and_never_fewer_than_two
+  LET options = MoneyJson.Options
+  EXPECT JsonSerializer.Serialize(1800m, options) == "1800.00"
+  EXPECT JsonSerializer.Serialize(0.125m, options) == "0.125"
+  EXPECT JsonSerializer.Serialize(-12.345m, options) == "-12.345"
+  EXPECT JsonSerializer.Serialize(1.23456789m, options) == "1.234568"
+  EXPECT JsonSerializer.Serialize(2.5m, options) == "2.50"
+  EXPECT JsonSerializer.Serialize(decimal.MaxValue, options) == "79228162514264337593543950335.00"
+  EXPECT JsonSerializer.Deserialize<decimal>("12.5", options) == 12.5m
+  EXPECT JsonSerializer.Deserialize<decimal>("12.345", options) == 12.345m
+  EXPECT JsonSerializer.Deserialize<decimal>("4.990", options).DecimalPlaces() == 3
+THROWS JsonException JsonSerializer.Deserialize<decimal>("null", MoneyJson.Options)
+THROWS ArgumentNullException new MoneyJsonConverter().Write(null!, 1m, new JsonSerializerOptions())

@@ -1,0 +1,6 @@
+FILE tests/Inventory.Tests/MoneyJson.cs
+USING System.Text.Json
+USING Inventory.Api
+NAMESPACE Inventory.Tests
+CLASS public static MoneyJson
+FIELD public static readonly JsonSerializerOptions Options = new() { Converters = { new MoneyJsonConverter() } }

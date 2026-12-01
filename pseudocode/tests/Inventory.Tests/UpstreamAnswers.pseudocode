@@ -1,0 +1,16 @@
+FILE tests/Inventory.Tests/UpstreamAnswers.cs
+NAMESPACE Inventory.Tests
+CLASS public static UpstreamAnswers
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Stalled(TaskCompletionSource? bodyStarted = null)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent(bodyStarted) })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> StalledStatus(HttpStatusCode status)
+  RETURN token => Task.FromResult(new HttpResponseMessage(status) { Content = new StalledContent() })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> CutOff()
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new CutOffContent() })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Unsized(string body)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new UnsizedContent(body) })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Text(string body)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) })
+
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> StatusText(HttpStatusCode status, string body)
+  RETURN token => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) })

@@ -1,0 +1,6 @@
+{{attributes}}
+{{modifiers}} interface {{name}}
+{{constraints}}
+{
+    {{members}}
+}
