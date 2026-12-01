@@ -1,0 +1,4 @@
+FILE src/Inventory.Mock/IFaultPlan.cs
+NAMESPACE Inventory.Mock
+INTERFACE public IFaultPlan
+METHOD bool ShouldFail(int page)

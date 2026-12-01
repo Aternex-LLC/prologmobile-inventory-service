@@ -1,0 +1,16 @@
+FILE src/Inventory.Api/Domain/Problem.cs
+NAMESPACE Inventory.Api
+ENUM public Problem : int
+VALUE UpstreamStatus = 1
+VALUE UpstreamUnreachable = 2
+VALUE UpstreamTimeout = 3
+VALUE BadBody = 4
+VALUE PageMismatch = 5
+VALUE InvalidRecord = 6
+VALUE ConflictingRecord = 7
+VALUE CountMismatch = 8
+VALUE ValueOverflow = 9
+VALUE Saturated = 10
+VALUE TooManyPages = 11
+VALUE SnapshotTimeout = 12
+VALUE UnexpectedError = 13

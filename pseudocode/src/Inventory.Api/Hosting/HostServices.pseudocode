@@ -1,0 +1,16 @@
+FILE src/Inventory.Api/Hosting/HostServices.cs
+USING Microsoft.Extensions.DependencyInjection.Extensions
+NAMESPACE Inventory.Api
+CLASS public static HostServices
+METHOD public static void AddHostPolicies(WebApplicationBuilder builder)
+  GUARD builder NOT NULL
+  DO builder.Host.UseDefaultServiceProvider(HostPolicies.ValidateServices)
+  DO builder.WebHost.ConfigureKestrel(HostPolicies.Server)
+  DO builder.Services.AddOptions<RateOptions>().BindConfiguration(RateOptions.SectionName).ValidateDataAnnotations().ValidateOnStart()
+  DO builder.Services.AddRateLimiter(HostPolicies.Limits)
+THROWS ArgumentNullException HostServices.AddHostPolicies(null!)
+FACT Building_the_host_validates_every_registration
+  LET builder = WebApplication.CreateBuilder()
+  DO HostServices.AddHostPolicies(builder)
+  DO builder.Services.AddSingleton<Uri>()
+  EXPECT AggregateException FROM builder.Build()

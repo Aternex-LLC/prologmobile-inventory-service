@@ -1,0 +1,73 @@
+FILE src/Inventory.Api/Endpoint/InventoryReader.cs
+NAMESPACE Inventory.Api
+CLASS public sealed InventoryReader : ISnapshotReader
+INJECT IInventoryCollector collector
+INJECT IInventoryAggregator aggregator
+INJECT IResponseMapper mapper
+METHOD public async Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+  LET result = await _collector.CollectAsync(cancellationToken)
+  DO cancellationToken.ThrowIfCancellationRequested()
+  IF result is null THROW new InvalidOperationException("Unknown collection result.")
+  IF result is CollectFailed failed RETURN new ReadResult(null, failed)
+  RETURN Summarize((Collected)result)
+METHOD private ReadResult Summarize(Collected collected)
+  TRY
+    LET aggregate = _aggregator.Summarize(collected.Items)
+    RETURN new ReadResult(_mapper.Map(aggregate), null)
+  CATCH OverflowException
+    RETURN new ReadResult(null, new CollectFailed(Problem.ValueOverflow, 0, 0, 0))
+  END
+FACT A_complete_dataset_is_aggregated_and_mapped
+  LET result = await Endpoints.Reader(new FixedCollector(new Collected([Sample.Item(1, "TOOLS", 2m, 3)]))).ReadAsync(CancellationToken.None)
+  EXPECT result.Failure == null
+  EXPECT result.Snapshot!.Categories.Single().TotalInventoryValueDisplay == "$6.00"
+FACT An_empty_dataset_is_aggregated_and_mapped
+  LET result = await Endpoints.Reader(new FixedCollector(new Collected([]))).ReadAsync(CancellationToken.None)
+  EXPECT result.Failure == null
+  EXPECT result.Snapshot!.Categories.Count is 0
+  EXPECT result.Snapshot!.ExcludedItems.Count is 0
+FACT A_collection_failure_is_passed_through_unchanged
+  LET failure = new CollectFailed(Problem.BadBody, 3, 0, 200)
+  LET result = await Endpoints.Reader(new FixedCollector(failure)).ReadAsync(CancellationToken.None)
+  EXPECT result == new ReadResult(null, failure)
+FACT A_total_too_large_to_represent_becomes_a_value_overflow
+  LET result = await Endpoints.Reader(new FixedCollector(new Collected([Sample.Item(1, "TOOLS", decimal.MaxValue, 2)]))).ReadAsync(CancellationToken.None)
+  EXPECT result == new ReadResult(null, new CollectFailed(Problem.ValueOverflow, 0, 0, 0))
+FACT A_mapper_overflow_becomes_a_value_overflow
+  LET reader = new InventoryReader(new FixedCollector(new Collected([])), new InventoryAggregator(), new OverflowingMapper())
+  LET result = await reader.ReadAsync(CancellationToken.None)
+  EXPECT result == new ReadResult(null, new CollectFailed(Problem.ValueOverflow, 0, 0, 0))
+FACT A_non_overflow_aggregator_exception_propagates
+  LET reader = Endpoints.Reader(new FixedCollector(new Collected([null!])))
+  EXPECT ArgumentNullException FROM await reader.ReadAsync(CancellationToken.None)
+FACT A_maximum_representable_total_is_accepted
+  LET result = await Endpoints.Reader(new FixedCollector(new Collected([Sample.Item(1, "TOOLS", decimal.MaxValue, 1)]))).ReadAsync(CancellationToken.None)
+  EXPECT result.Failure == null
+  EXPECT result.Snapshot!.Categories.Single().TotalInventoryValue == decimal.MaxValue
+FACT Cancellation_during_the_last_page_is_observed_before_mapping
+  USING cancellation = new CancellationTokenSource()
+  LET source = new FakePageSource((page, size) => { cancellation.Cancel(); return new PageLoaded(Sample.Page(1, 2, 1, 1, Sample.Valid(1))); })
+  LET reader = Endpoints.Reader(new InventoryCollector(source, new CollectorSettings(2, 100)))
+  EXPECT OperationCanceledException FROM await reader.ReadAsync(cancellation.Token)
+FACT The_last_page_maps_when_not_cancelled
+  LET source = new FakePageSource((page, size) => new PageLoaded(Sample.Page(1, 2, 1, 1, Sample.Valid(1))))
+  LET reader = Endpoints.Reader(new InventoryCollector(source, new CollectorSettings(2, 100)))
+  LET result = await reader.ReadAsync(CancellationToken.None)
+  EXPECT result.Failure == null
+  EXPECT result.Snapshot!.Categories.Single().TotalInventoryValueDisplay == "$10.00"
+FACT A_missing_collection_result_is_rejected_explicitly
+  LET reader = Endpoints.Reader(new FixedCollector(null!))
+  EXPECT InvalidOperationException FROM await reader.ReadAsync(CancellationToken.None)
+FACT Valid_dependencies_and_a_non_null_result_pass_the_guards
+  LET reader = new InventoryReader(new FixedCollector(new Collected([])), new InventoryAggregator(), Endpoints.Mapper())
+  LET result = await reader.ReadAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT result.Failure == null
+  EXPECT result.Snapshot is not null
+FACT An_unexpected_non_null_collection_result_passes_the_null_guard
+  LET reader = new InventoryReader(new FixedCollector(new PageLoaded(Sample.Page(1, 17, 0, 0))), new InventoryAggregator(), Endpoints.Mapper())
+  EXPECT InvalidCastException FROM await reader.ReadAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+FACT Constructor_accepts_non_null_dependencies
+  EXPECT new InventoryReader(new FixedCollector(new Collected([])), new InventoryAggregator(), Endpoints.Mapper()) is not null
+THROWS ArgumentNullException new InventoryReader(null!, new InventoryAggregator(), Endpoints.Mapper())
+THROWS ArgumentNullException new InventoryReader(new FixedCollector(new Collected([])), null!, Endpoints.Mapper())
+THROWS ArgumentNullException new InventoryReader(new FixedCollector(new Collected([])), new InventoryAggregator(), null!)

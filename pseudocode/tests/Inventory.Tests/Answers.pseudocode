@@ -1,0 +1,30 @@
+FILE tests/Inventory.Tests/Answers.cs
+USING System.Net.Http.Json
+USING System.Text
+NAMESPACE Inventory.Tests
+CLASS public static Answers
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Json(RecordPage page)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(page) })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> JsonText(string body)
+  RETURN token => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") })
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Status(HttpStatusCode status)
+  RETURN token => Task.FromResult(new HttpResponseMessage(status))
+FACT Answer_responses_are_owned_and_disposed_by_the_consumer
+  FOREACH answer in new[] { Answers.Json(Sample.Page(1, 1, 0, 0)), Answers.JsonText("{}"), Answers.Status(HttpStatusCode.OK) }
+    USING response = await answer(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10))
+    EXPECT response.StatusCode == HttpStatusCode.OK
+  END
+FACT Hang_observes_caller_cancellation_with_a_bound
+  USING cancel = new CancellationTokenSource()
+  LET pending = Answers.Hang()(cancel.Token)
+  AWAIT cancel.CancelAsync().WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT TaskCanceledException FROM await pending.WaitAsync(TimeSpan.FromSeconds(10))
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Fail()
+  RETURN token => Task.FromException<HttpResponseMessage>(new HttpRequestException("connection refused"))
+METHOD public static Func<CancellationToken, Task<HttpResponseMessage>> Hang()
+  RETURN HangAsync
+METHOD private static async Task<HttpResponseMessage> HangAsync(CancellationToken token)
+  USING deadline = CancellationTokenSource.CreateLinkedTokenSource(token)
+  DO deadline.CancelAfter(TimeSpan.FromSeconds(10))
+  AWAIT Task.Delay(Timeout.InfiniteTimeSpan, deadline.Token)
+  THROW new InvalidOperationException("The delay unexpectedly completed.")

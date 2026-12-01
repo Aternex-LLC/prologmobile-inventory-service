@@ -1,0 +1,23 @@
+FILE src/Inventory.Api/Domain/RecordPage.cs
+NAMESPACE Inventory.Api
+RECORD public sealed RecordPage
+CTOR public (int Page, int PageSize, int TotalPages, int TotalRecords, IReadOnlyList<SourceRecord> Records)
+  IF Records.Any(record => record is null) THROW new ArgumentException("Records cannot contain null.", nameof(Records))
+  SET this.Page = Page
+  SET this.PageSize = PageSize
+  SET this.TotalPages = TotalPages
+  SET this.TotalRecords = TotalRecords
+  SET this.Records = Array.AsReadOnly(Records.ToArray())
+PROP public int Page { get; }
+PROP public int PageSize { get; }
+PROP public int TotalPages { get; }
+PROP public int TotalRecords { get; }
+PROP public IReadOnlyList<SourceRecord> Records { get; }
+THROWS ArgumentNullException new RecordPage(1, 1, 1, 0, null!)
+THROWS ArgumentException new RecordPage(1, 1, 1, 1, new SourceRecord[] { null! })
+FACT Records_are_immutable_and_detached_from_the_input
+  LET input = new[] { Sample.Valid(1) }
+  LET page = new RecordPage(1, 1, 1, 1, input)
+  SET input[0] = Sample.Valid(2)
+  EXPECT NotSupportedException FROM ((IList<SourceRecord>)page.Records).Clear()
+  EXPECT page.Records.Single().Id == 1

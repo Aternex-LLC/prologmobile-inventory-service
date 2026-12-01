@@ -1,0 +1,21 @@
+FILE tests/Inventory.Tests/Servers.cs
+USING Microsoft.AspNetCore.Builder
+NAMESPACE Inventory.Tests
+CLASS public sealed Servers : IAsyncDisposable
+FIELD private readonly WebApplication _app
+CTOR internal (WebApplication app)
+  SET _app = app
+CONST public string MockKey = "fixture-key-7"
+METHOD public static async Task<Servers> StartMockAsync(params string[] settings)
+  LET app = Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", $"--Mock:ApiKey={MockKey}", "--Mock:ApiKeyHeader=X-Client-Key", "--Mock:RecordCount=157", "--Mock:FailPages=", "--Mock:FailOncePages=", .. settings])
+  USING timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10))
+  TRY
+    AWAIT app.StartAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(10))
+    RETURN new Servers(app)
+  CATCH
+    AWAIT app.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))
+    THROW
+  END
+PROP public WebApplication App => _app
+METHOD public ValueTask DisposeAsync()
+  RETURN new ValueTask(_app.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)))

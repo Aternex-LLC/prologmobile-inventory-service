@@ -1,0 +1,157 @@
+FILE src/Inventory.Api/Domain/RecordLedger.cs
+NAMESPACE Inventory.Api
+CLASS internal sealed RecordLedger
+FIELD private readonly List<InventoryItem> _items
+FIELD private readonly Dictionary<int, SourceRecord> _seen
+FIELD private readonly Dictionary<string, string> _categories = new(StringComparer.Ordinal)
+CTOR public (int capacity = 0)
+  GUARD capacity AT MOST 25000
+  SET _items = new List<InventoryItem>(capacity)
+  SET _seen = new Dictionary<int, SourceRecord>(capacity)
+METHOD public CollectFailed? Admit(RecordPage page)
+  LET staged = new RecordPageStage(_seen, _categories)
+  RETURN staged.AdmitAll(page) ?? NewRecordsProblem(page, staged.Items.Count) ?? CountProblem(page, staged.Items.Count) ?? Commit(staged)
+METHOD private CollectFailed? Commit(RecordPageStage staged)
+  LET items = staged.Items
+  LET seen = staged.Seen
+  DO _items.AddRange(items)
+  FOREACH entry in seen
+    SET _seen[entry.Key] = entry.Value
+  END
+  RETURN null
+METHOD public CollectResult FinishCrawl(int totalRecords, int lastPage)
+  LET result = Finish(totalRecords, lastPage)
+  DO _seen.Clear()
+  RETURN result
+METHOD private static CollectFailed? NewRecordsProblem(RecordPage page, int added)
+  RETURN added > page.PageSize ? new CollectFailed(Problem.PageMismatch, page.Page, 0, 0) : null
+METHOD private CollectFailed? CountProblem(RecordPage page, int added)
+  LET count = (long)_items.Count + added
+  LET remaining = Math.Max(0L, (long)page.TotalPages - page.Page)
+  LET maximum = count + remaining * page.PageSize
+  RETURN count > page.TotalRecords || maximum < page.TotalRecords ? new CollectFailed(Problem.CountMismatch, page.Page, 0, 0) : null
+METHOD public CollectResult Finish(int totalRecords, int lastPage)
+  IF _items.Count != totalRecords RETURN new CollectFailed(Problem.CountMismatch, lastPage, 0, 0)
+  RETURN new Collected(new List<InventoryItem>(_items).AsReadOnly())
+THROWS ArgumentOutOfRangeException new RecordLedger(-1)
+THROWS ArgumentOutOfRangeException new RecordLedger(25001)
+FACT Ledger_capacity_boundaries_are_accepted
+  DO Assert.Empty(((Collected)new RecordLedger(0).Finish(0, 0)).Items)
+  DO Assert.Empty(((Collected)new RecordLedger(25000).Finish(0, 0)).Items)
+THROWS ArgumentNullException new RecordLedger().Admit(null!)
+FACT Releasing_raw_records_discards_duplicate_tracking
+  LET control = new RecordLedger()
+  EXPECT control.Admit(Sample.Page(1, 1, 2, 2, Sample.Valid(1))) == null
+  EXPECT control.Admit(Sample.Page(2, 1, 2, 2, Sample.Valid(1) with { Name = "Changed" })) == new CollectFailed(Problem.ConflictingRecord, 2, 1, 0)
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 1, 2, 2, Sample.Valid(1))) == null
+  DO ledger.FinishCrawl(1, 1)
+  EXPECT ledger.Admit(Sample.Page(2, 1, 2, 2, Sample.Valid(1) with { Name = "Changed" })) == null
+  EXPECT ((Collected)ledger.Finish(2, 2)).Items.Select(item => item.Id).ToArray() == new[] { 1, 1 }
+  LET identical = new RecordLedger()
+  EXPECT identical.Admit(Sample.Page(1, 1, 1, 1, Sample.Valid(1))) == null
+  DO identical.FinishCrawl(1, 1)
+  EXPECT identical.Admit(Sample.Page(2, 1, 2, 2, Sample.Valid(1))) == null
+  EXPECT ((Collected)identical.Finish(2, 2)).Items.Select(item => item.Id).ToArray() == new[] { 1, 1 }
+FACT Checked_admission_accepts_an_empty_catalog_with_zero_pages
+  LET ledger = new RecordLedger()
+  LET page = Sample.Page(1, 2, 0, 0)
+  EXPECT ledger.Admit(page) == null
+  EXPECT ledger.Admit(page) == null
+  DO Assert.Empty(((Collected)ledger.Finish(0, 0)).Items)
+FACT Checked_admission_rejects_an_excess_count_without_committing
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 1, 1, Sample.Valid(1), Sample.Valid(2))) == new CollectFailed(Problem.CountMismatch, 1, 0, 0)
+  DO Assert.Empty(((Collected)ledger.Finish(0, 1)).Items)
+  EXPECT ledger.Admit(Sample.Page(1, 2, 1, 2, Sample.Valid(1) with { Name = "Changed" }, Sample.Valid(2))) == null
+  EXPECT ledger.Admit(Sample.Page(1, 2, 1, 2)) == null
+FACT Checked_admission_rejects_an_unreachable_total_without_committing
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 4, Sample.Valid(1))) == new CollectFailed(Problem.CountMismatch, 1, 0, 0)
+  DO Assert.Empty(((Collected)ledger.Finish(0, 1)).Items)
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 3, Sample.Valid(1))) == null
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 3)) == null
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 2)) == null
+FACT Count_problem_checks_committed_records_against_both_limits
+  LET ledger = new RecordLedger()
+  DO ledger.Admit(Sample.Page(1, 2, 2, 2, Sample.Valid(1), Sample.Valid(2)))
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 1)) == new CollectFailed(Problem.CountMismatch, 1, 0, 0)
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 2)) == null
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 5)) == new CollectFailed(Problem.CountMismatch, 1, 0, 0)
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 4)) == null
+FACT A_page_that_repeats_the_last_record_of_the_previous_page_is_accepted
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 3, 5, Sample.Valid(1), Sample.Valid(2))) == null
+  EXPECT ledger.Admit(Sample.Page(2, 2, 3, 5, Sample.Valid(2), Sample.Valid(3), Sample.Valid(4))) == null
+  EXPECT ledger.Admit(Sample.Page(3, 2, 3, 5, Sample.Valid(5))) == null
+  EXPECT ((Collected)ledger.Finish(5, 3)).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3, 4, 5 }
+FACT Checked_admission_limits_new_records_without_committing_a_rejected_page
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 4, Sample.Valid(1), Sample.Valid(2))) == null
+  EXPECT ledger.Admit(Sample.Page(2, 2, 2, 5, Sample.Valid(2), Sample.Valid(3), Sample.Valid(4), Sample.Valid(5))) == new CollectFailed(Problem.PageMismatch, 2, 0, 0)
+  EXPECT ((Collected)ledger.Finish(2, 2)).Items.Select(item => item.Id).ToArray() == new[] { 1, 2 }
+  EXPECT ledger.Admit(Sample.Page(2, 2, 2, 4, Sample.Valid(2), Sample.Valid(3) with { Name = "Changed" }, Sample.Valid(4))) == null
+  EXPECT ((Collected)ledger.Finish(4, 2)).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3, 4 }
+FACT A_page_bringing_more_new_records_than_its_size_is_refused
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2), Sample.Valid(3))) == new CollectFailed(Problem.PageMismatch, 1, 0, 0)
+FACT A_short_count_is_reported_at_the_last_page
+  LET ledger = new RecordLedger()
+  DO ledger.Admit(Sample.Page(1, 2, 2, 4, Sample.Valid(1), Sample.Valid(2)))
+  EXPECT ledger.Finish(4, 2) == new CollectFailed(Problem.CountMismatch, 2, 0, 0)
+FACT An_excess_count_is_rejected_at_admission
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 1, 1, Sample.Valid(1), Sample.Valid(2))) == new CollectFailed(Problem.CountMismatch, 1, 0, 0)
+  EXPECT ledger.Finish(1, 1) == new CollectFailed(Problem.CountMismatch, 1, 0, 0)
+FACT A_record_repeated_within_one_page_counts_once
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 3, 1, 2, Sample.Valid(1), Sample.Valid(1), Sample.Valid(2))) == null
+  EXPECT ((Collected)ledger.Finish(2, 1)).Items.Select(item => item.Id).ToArray() == new[] { 1, 2 }
+FACT A_rejected_page_does_not_change_the_ledger
+  LET ledger = new RecordLedger()
+  DO ledger.Admit(Sample.Page(1, 2, 2, 3, Sample.Valid(1)))
+  EXPECT ledger.Admit(Sample.Page(2, 2, 2, 3, Sample.Valid(2), Sample.Valid(3) with { Name = " " })) is not null
+  EXPECT ledger.Admit(Sample.Page(2, 1, 2, 3, Sample.Valid(2), Sample.Valid(3))) == new CollectFailed(Problem.PageMismatch, 2, 0, 0)
+  EXPECT ((Collected)ledger.Finish(1, 2)).Items.Select(item => item.Id).ToArray() == new[] { 1 }
+  EXPECT ledger.Admit(Sample.Page(2, 2, 2, 2, Sample.Valid(2) with { Name = "Changed" })) == null
+FACT Finished_items_are_immutable_and_stable_after_further_admission
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 2, 2, Sample.Valid(1))) == null
+  LET finished = ((Collected)ledger.Finish(1, 1)).Items
+  EXPECT NotSupportedException FROM ((IList<InventoryItem>)finished).Clear()
+  EXPECT ledger.Admit(Sample.Page(2, 2, 2, 2, Sample.Valid(2))) == null
+  EXPECT finished.Select(item => item.Id).ToArray() == new[] { 1 }
+  EXPECT ((Collected)ledger.Finish(2, 2)).Items.Count == 2
+FACT An_empty_page_does_not_copy_the_accumulated_snapshot
+  LET ledger = new RecordLedger()
+  FOR var page = 0; page < 80; page++
+    EXPECT ledger.Admit(Sample.Page(page + 1, 25, 80, 2000, Enumerable.Range(page * 25 + 1, 25).Select(Sample.Valid).ToArray())) == null
+  END
+  LET empty = Sample.Page(81, 25, 81, 2000)
+  EXPECT ledger.Admit(empty) == null
+  LET before = GC.GetAllocatedBytesForCurrentThread()
+  LET admission = ledger.Admit(empty)
+  LET allocated = GC.GetAllocatedBytesForCurrentThread() - before
+  EXPECT admission == null
+  EXPECT allocated < 16384
+  EXPECT ((Collected)ledger.Finish(2000, 81)).Items.Count == 2000
+FACT An_empty_page_does_not_copy_a_large_accumulated_snapshot
+  LET ledger = new RecordLedger()
+  FOR var page = 0; page < 160; page++
+    EXPECT ledger.Admit(Sample.Page(page + 1, 25, 160, 4000, Enumerable.Range(page * 25 + 1, 25).Select(Sample.Valid).ToArray())) == null
+  END
+  EXPECT ((Collected)ledger.Finish(4000, 160)).Items.Count == 4000
+  LET empty = Sample.Page(161, 25, 161, 4000)
+  EXPECT ledger.Admit(empty) == null
+  LET before = GC.GetAllocatedBytesForCurrentThread()
+  LET admission = ledger.Admit(empty)
+  LET allocated = GC.GetAllocatedBytesForCurrentThread() - before
+  EXPECT admission == null
+  EXPECT allocated < 16384
+  EXPECT ((Collected)ledger.Finish(4000, 161)).Items.Count == 4000
+FACT An_empty_page_is_rejected_when_the_reported_count_is_unreachable
+  LET ledger = new RecordLedger()
+  EXPECT ledger.Admit(Sample.Page(1, 2, 1, 2, Sample.Valid(1), Sample.Valid(2))) == null
+  EXPECT ledger.Admit(Sample.Page(2, 2, 2, 5)) == new CollectFailed(Problem.CountMismatch, 2, 0, 0)
+  EXPECT ((Collected)ledger.Finish(2, 2)).Items.Count == 2
+LIMITS capacity new RecordLedger(_)

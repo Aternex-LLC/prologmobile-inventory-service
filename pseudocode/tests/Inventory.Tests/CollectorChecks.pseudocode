@@ -1,0 +1,15 @@
+FILE tests/Inventory.Tests/CollectorChecks.cs
+NAMESPACE Inventory.Tests
+CLASS public static CollectorChecks
+METHOD public static bool IsValid(CollectorOptions? options)
+  IF options is null RETURN false
+  RETURN System.ComponentModel.DataAnnotations.Validator.TryValidateObject(options, new System.ComponentModel.DataAnnotations.ValidationContext(options), null, true)
+EXAMPLE CollectorChecks.IsValid(null!) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 1, MaxPages = 1000000 }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 26, MaxPages = 0 }) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 0, MaxPages = 1 }) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 1, MaxPages = 1 }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 25, MaxPages = 1 }) == true
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 26, MaxPages = 1 }) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 1, MaxPages = 0 }) == false
+EXAMPLE CollectorChecks.IsValid(new CollectorOptions { PageSize = 1, MaxPages = 1000001 }) == false

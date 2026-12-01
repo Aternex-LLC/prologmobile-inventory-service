@@ -1,0 +1,6 @@
+FILE src/Inventory.Api/Snapshots/ISnapshotCache.cs
+USING System.Diagnostics.CodeAnalysis
+NAMESPACE Inventory.Api
+INTERFACE public ISnapshotCache
+METHOD bool TryGet([NotNullWhen(true)] out InventoryResponse? snapshot)
+METHOD void Store(InventoryResponse snapshot)

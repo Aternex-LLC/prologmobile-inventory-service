@@ -1,0 +1,150 @@
+FILE src/Inventory.Mock/MockEndpoint.cs
+USING System
+USING Microsoft.AspNetCore.Http
+USING System.Net
+USING Inventory.Api
+NAMESPACE Inventory.Mock
+CLASS public sealed MockEndpoint
+CONST public string Route = "/api/records"
+OPTIONS MockOptions options
+INJECT IFaultPlan faults
+FIELD private readonly LazyMockRecords _records
+CTOR public ()
+  GUARD _options.RecordCount AT MOST 1000000
+  SET _records = new LazyMockRecords(_options.RecordCount)
+METHOD public IResult Handle(HttpRequest request, int page, int pageSize)
+  GUARD request NOT NULL
+  IF !HasKey(request) RETURN TypedResults.Unauthorized()
+  RETURN Answer(page, pageSize)
+METHOD private bool HasKey(HttpRequest request)
+  RETURN string.Equals(request.Headers[_options.ApiKeyHeader].ToString(), _options.ApiKey, StringComparison.Ordinal)
+METHOD private IResult Answer(int page, int pageSize)
+  IF !IsInRange(page, pageSize) RETURN TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "page or pageSize outside the accepted range")
+  IF _faults.ShouldFail(page) RETURN TypedResults.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Something went wrong on our side")
+  RETURN TypedResults.Ok(MockCatalog.Page(_records, page, pageSize))
+METHOD private static bool IsInRange(int page, int pageSize)
+  RETURN page >= 1 && pageSize is >= PageRules.MinPageSize and <= PageRules.MaxPageSize
+FACT Small_and_large_catalogs_return_their_requested_pages
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "k"
+  FOREACH count in new[] { 25, 26 }
+    LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", RecordCount = count })
+    LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+    LET page = ((Ok<RecordPage>)endpoint.Handle(request, 2, 24)).Value!
+    EXPECT page.TotalRecords == count
+    EXPECT page.Records!.Select(record => record!.Id).SequenceEqual(Enumerable.Range(1025, count - 24).Select(id => (int?)id)) == true
+  END
+FACT Handle_does_not_revalidate_bound_options
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", FailPages = "1,typo" })
+  LET faults = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions()))
+  LET endpoint = new MockEndpoint(options, faults)
+  LET request = new DefaultHttpContext().Request
+  SET request.Headers["X-Api-Key"] = "k"
+  EXPECT endpoint.Handle(request, 1, 20) is Microsoft.AspNetCore.Http.HttpResults.Ok<Inventory.Api.RecordPage>
+FACT Constructor_enforces_catalog_record_count_bounds
+  LET faults = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions()))
+  LET zero = Microsoft.Extensions.Options.Options.Create(new MockOptions { RecordCount = 0, ApiKey = "k" })
+  LET maximum = Microsoft.Extensions.Options.Options.Create(new MockOptions { RecordCount = 1000000 })
+  LET negative = Microsoft.Extensions.Options.Options.Create(new MockOptions { RecordCount = -1 })
+  LET aboveMaximum = Microsoft.Extensions.Options.Options.Create(new MockOptions { RecordCount = 1000001 })
+  LET emptyEndpoint = new MockEndpoint(zero, faults)
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "k"
+  LET emptyPage = ((Ok<RecordPage>)emptyEndpoint.Handle(request, 1, 1)).Value!
+  EXPECT (emptyPage.TotalRecords, emptyPage.TotalPages, emptyPage.Records!.Count) == (0, 0, 0)
+  EXPECT new MockEndpoint(maximum, faults) is not null
+  EXPECT ArgumentOutOfRangeException FROM new MockEndpoint(negative, faults)
+  EXPECT ArgumentOutOfRangeException FROM new MockEndpoint(aboveMaximum, faults)
+FACT Pagination_boundaries_are_checked_by_the_endpoint
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "mock-key"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 1)).StatusCode == 200
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 25)).StatusCode == 200
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 0, 20)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult)endpoint.Handle(request, 0, 20)).ProblemDetails.Title == "page or pageSize outside the accepted range"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, -1, 20)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 0)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 26)).StatusCode == 400
+FACT Authentication_and_range_checks_precede_fail_once_faults
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key", FailOncePages = "1" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 26)).StatusCode == 401
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 1)).StatusCode == 401
+  DO request.Headers["X-Api-Key"] = "mock-key"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 26)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 1)).StatusCode == 500
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 1)).StatusCode == 200
+FACT Injected_failure_has_the_expected_problem_title
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key", FailPages = "2" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "mock-key"
+  LET result = (Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult)endpoint.Handle(request, 2, 1)
+  EXPECT result.StatusCode == 500
+  EXPECT result.ProblemDetails.Title == "Something went wrong on our side"
+FACT Persistent_and_once_faults_have_distinct_lifetimes
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key", FailPages = "2", FailOncePages = "1" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "mock-key"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 2, 1)).StatusCode == 500
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 2, 1)).StatusCode == 500
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 1)).StatusCode == 500
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 1)).StatusCode == 200
+FACT Missing_and_empty_key_headers_are_distinct_and_rejected
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key", ApiKeyHeader = "X-Other-Key" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET missing = new DefaultHttpContext().Request
+  LET empty = new DefaultHttpContext().Request
+  DO empty.Headers["X-Other-Key"] = ""
+  EXPECT missing.Headers.ContainsKey("X-Other-Key") == false
+  EXPECT empty.Headers.ContainsKey("X-Other-Key") == true
+  EXPECT empty.Headers["X-Other-Key"].ToString() == ""
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(missing, 1, 1)).StatusCode == 401
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(empty, 1, 1)).StatusCode == 401
+FACT The_configured_header_and_key_control_authentication
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key", ApiKeyHeader = "X-Other-Key" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET configured = new DefaultHttpContext().Request
+  LET defaultHeader = new DefaultHttpContext().Request
+  LET wrong = new DefaultHttpContext().Request
+  DO configured.Headers["X-Other-Key"] = "mock-key"
+  DO defaultHeader.Headers["X-Api-Key"] = "mock-key"
+  DO wrong.Headers["X-Other-Key"] = "wrong"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(configured, 1, 1)).StatusCode == 200
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(defaultHeader, 1, 1)).StatusCode == 401
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(wrong, 1, 1)).StatusCode == 401
+FACT Two_requests_return_equal_page_contents
+  LET endpoint = new MockEndpoint(Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key", RecordCount = 7 }), new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions())))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "mock-key"
+  LET first = ((Ok<RecordPage>)endpoint.Handle(request, 1, 20)).Value!
+  LET second = ((Ok<RecordPage>)endpoint.Handle(request, 1, 20)).Value!
+  EXPECT first.Records!.Count == 7
+  DO Assert.Equal(first.Records, second.Records)
+  EXPECT first.Page == second.Page
+  EXPECT first.PageSize == second.PageSize
+  EXPECT first.TotalPages == second.TotalPages
+  EXPECT first.TotalRecords == second.TotalRecords
+THROWS ArgumentNullException Inventory.Mock.MockProgram.Records(null!, new DefaultHttpContext().Request)
+FACT Records_rejects_a_null_request_before_delegating
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "mock-key" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET error = Assert.Throws<ArgumentNullException>(() => Inventory.Mock.MockProgram.Records(endpoint, null!))
+  EXPECT error.ParamName == "request"
+  EXPECT error.StackTrace!.Contains("MockEndpoint.Handle", StringComparison.Ordinal) == false
+FACT Null_arguments_are_rejected_and_non_null_arguments_are_accepted
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k" })
+  LET faults = new FaultPlan(options)
+  EXPECT ArgumentNullException FROM new MockEndpoint(null!, faults)
+  EXPECT new MockEndpoint(options, faults) is not null
+  EXPECT ArgumentNullException FROM new MockEndpoint(options, null!)
+  LET endpoint = new MockEndpoint(options, faults)
+  EXPECT ArgumentNullException FROM endpoint.Handle(null!, 1, 1)
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "k"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)endpoint.Handle(request, 1, 1)).StatusCode == 200
+LIMITS _options.RecordCount new MockEndpoint(Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", RecordCount = _ }), new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k" })))

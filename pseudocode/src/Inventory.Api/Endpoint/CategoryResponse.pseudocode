@@ -1,0 +1,3 @@
+FILE src/Inventory.Api/Endpoint/CategoryResponse.cs
+NAMESPACE Inventory.Api
+RECORD public sealed CategoryResponse(string Category, decimal TotalInventoryValue, string TotalInventoryValueDisplay, int AvailableRecordCount, RecordReference MostRecentlyUpdated, IReadOnlyList<ItemResponse> Items)

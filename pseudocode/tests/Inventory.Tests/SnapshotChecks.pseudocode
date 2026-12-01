@@ -1,0 +1,12 @@
+FILE tests/Inventory.Tests/SnapshotChecks.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Tests
+CLASS public static SnapshotChecks
+METHOD public static bool IsValid(SnapshotOptions options)
+  RETURN Validator.TryValidateObject(options, new ValidationContext(options), null, true)
+METHOD public static SnapshotCache Cache(TimeProvider time, int cacheSeconds)
+  RETURN new SnapshotCache(time, Options.Create(new SnapshotOptions { CacheSeconds = cacheSeconds }))
+METHOD public static SnapshotDeadline Deadline(TimeProvider time, int timeoutMs)
+  RETURN new SnapshotDeadline(time, Options.Create(new SnapshotOptions { SnapshotTimeoutMs = timeoutMs }))
+METHOD public static SnapshotSource Source(ISnapshotReader reader, TimeProvider time, int cacheSeconds, RefreshGate gate)
+  RETURN new SnapshotSource(reader, Cache(time, cacheSeconds), gate, Deadline(time, 120000))

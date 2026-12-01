@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Snapshots/ISnapshotDeadline.cs
+NAMESPACE Inventory.Api
+INTERFACE public ISnapshotDeadline
+METHOD Task<ReadResult> RunAsync(Func<CancellationToken, Task<ReadResult>> read, CancellationToken cancellationToken)

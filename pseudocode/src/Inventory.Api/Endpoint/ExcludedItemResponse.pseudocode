@@ -1,0 +1,3 @@
+FILE src/Inventory.Api/Endpoint/ExcludedItemResponse.cs
+NAMESPACE Inventory.Api
+RECORD public sealed ExcludedItemResponse(int Id, string Name, string Category, decimal Price, string PriceDisplay, int Quantity, DateTime LastUpdated, string Reason)

@@ -1,0 +1,70 @@
+FILE src/Inventory.Api/Upstream/PageBodyReader.cs
+USING System.Net
+USING System.Net.Http.Json
+USING System.Text.Json
+USING System.Text.Json.Serialization
+USING Microsoft.Extensions.Logging
+NAMESPACE Inventory.Api
+CLASS public static partial PageBodyReader
+FIELD private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, NumberHandling = JsonNumberHandling.Strict, RespectRequiredConstructorParameters = true, AllowDuplicateProperties = false }
+METHOD public static async Task<PageResult> AnswerAsync(HttpResponseMessage response, int page, ILogger logger, CancellationToken cancellationToken)
+  GUARD response NOT NULL
+  GUARD logger NOT NULL
+  IF response.StatusCode != HttpStatusCode.OK RETURN new CollectFailed(Problem.UpstreamStatus, page, 0, (int)response.StatusCode)
+  TRY
+    LET body = await response.Content.ReadFromJsonAsync<RecordPageWire>(Json, cancellationToken)
+    IF body is not null RETURN body.ToResult()
+  CATCH JsonException error
+    DO LogBadJson(logger, page, error.Message, error.Path, error.LineNumber, error.BytePositionInLine)
+  CATCH Exception error WHEN error is InvalidOperationException or NotSupportedException
+    DO LogBadEncoding(logger, page, error.GetType().Name)
+  END
+  RETURN new CollectFailed(Problem.BadBody, page, 0, (int)response.StatusCode)
+ATTR LoggerMessage(Level = LogLevel.Warning, Message = "Invalid upstream JSON at page {Page}: {Message}; path {Path}, line {LineNumber}, byte {BytePositionInLine}")
+METHOD private static partial void LogBadJson(ILogger logger, int page, string message, string? path, long? lineNumber, long? bytePositionInLine)
+ATTR LoggerMessage(Level = LogLevel.Warning, Message = "Invalid upstream encoding at page {Page}: {ErrorType}")
+METHOD private static partial void LogBadEncoding(ILogger logger, int page, string errorType)
+THROWS ArgumentNullException await PageBodyReader.AnswerAsync(null!, 3, new ListLogger<object>(), CancellationToken.None)
+FACT Null_logger_is_rejected
+  USING response = new HttpResponseMessage(HttpStatusCode.OK)
+  EXPECT ArgumentNullException FROM await PageBodyReader.AnswerAsync(response, 3, null!, CancellationToken.None)
+FACT Unsupported_charset_valid_body_returns_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":0,"totalRecords":0,"records":[]}"""
+  USING response = await BrokenAnswers.Charset(body, "utf-7")(CancellationToken.None)
+  LET logger = new ListLogger<object>()
+  LET result = await PageBodyReader.AnswerAsync(response, 3, logger, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 3, 0, 200)
+  EXPECT logger.Levels.Single() == LogLevel.Warning
+  EXPECT logger.Messages.Single().Contains("Invalid upstream encoding", StringComparison.Ordinal) == true
+FACT Zero_values_and_fractional_offset_timestamp_are_read_as_sent
+  LET body = """{"page":0,"pageSize":0,"totalPages":0,"totalRecords":0,"records":[{"id":0,"name":"Bolt","category":"Tools","price":0,"quantity":0,"lastUpdated":"2026-10-15T14:30:00.1234567+00:00"}]}"""
+  USING response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }
+  LET result = await PageBodyReader.AnswerAsync(response, 3, new ListLogger<object>(), CancellationToken.None)
+  LET page = ((PageLoaded)result).Page
+  EXPECT page.Page == 0
+  EXPECT page.PageSize == 0
+  EXPECT page.TotalPages == 0
+  EXPECT page.TotalRecords == 0
+  EXPECT page.Records!.Single() == new SourceRecord(0, "Bolt", "Tools", 0m, 0, "2026-10-15T14:30:00.1234567+00:00")
+FACT Maximum_numeric_values_and_plain_utc_timestamp_are_read_as_sent
+  LET body = """{"page":2147483647,"pageSize":2147483647,"totalPages":2147483647,"totalRecords":2147483647,"records":[{"id":2147483647,"name":"Bolt","category":"Tools","price":79228162514264337593543950335,"quantity":2147483647,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }
+  LET result = await PageBodyReader.AnswerAsync(response, 3, new ListLogger<object>(), CancellationToken.None)
+  LET page = ((PageLoaded)result).Page
+  EXPECT page.Page == int.MaxValue
+  EXPECT page.PageSize == int.MaxValue
+  EXPECT page.TotalPages == int.MaxValue
+  EXPECT page.TotalRecords == int.MaxValue
+  EXPECT page.Records!.Single() == new SourceRecord(int.MaxValue, "Bolt", "Tools", decimal.MaxValue, int.MaxValue, "2026-10-15T14:30:00Z")
+FACT Unknown_member_logs_json_diagnostics_and_preserves_bad_body
+  USING response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"page\":1,\"unexpected\":true}") }
+  LET logger = new ListLogger<object>()
+  LET result = await PageBodyReader.AnswerAsync(response, 3, logger, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT result == new CollectFailed(Problem.BadBody, 3, 0, 200)
+  EXPECT logger.Levels.Single() == LogLevel.Warning
+  EXPECT logger.Messages.Single().Contains("unexpected", StringComparison.Ordinal) == true
+  LET fields = logger.States.Single().ToDictionary(pair => pair.Key, pair => pair.Value)
+  EXPECT fields["Page"] == (object)3
+  EXPECT fields["Path"] is string
+  EXPECT fields["LineNumber"] is long
+  EXPECT fields["BytePositionInLine"] is long

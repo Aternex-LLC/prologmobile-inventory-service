@@ -1,0 +1,10 @@
+FILE tests/Inventory.Tests/OverlappingPageSource.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed OverlappingPageSource : IRecordPageSource
+FIELD private readonly TaskCompletionSource<PageResult> _second = new(TaskCreationOptions.RunContinuationsAsynchronously)
+PROP public List<int> Requested { get; } = []
+METHOD public Task<PageResult> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken)
+  DO Requested.Add(page)
+  IF page == 2 RETURN _second.Task
+  IF page == 3 DO _second.TrySetResult(new PageLoaded(Sample.Page(2, 1, 3, 3, Sample.Valid(2))))
+  RETURN Task.FromResult<PageResult>(new PageLoaded(Sample.Page(page, 1, 3, 3, Sample.Valid(page))))

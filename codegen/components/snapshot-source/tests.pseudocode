@@ -1,0 +1,53 @@
+FILE {{TestsFolder}}/ScriptedReader.cs
+NAMESPACE {{TestsNs}}
+CLASS public sealed ScriptedReader : ISnapshotReader
+FIELD private readonly ReadResult _result
+FIELD private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously)
+CTOR public (ReadResult result, bool held = false)
+  SET _result = result
+  IF !held DO _gate.SetResult()
+PROP public int Calls { get; private set; }
+METHOD public void Release()
+  DO _gate.SetResult()
+METHOD public async Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+  SET Calls = Calls + 1
+  DO await _gate.Task.WaitAsync(cancellationToken)
+  RETURN _result
+FILE {{TestsFolder}}/SnapshotChecks.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE {{TestsNs}}
+CLASS public static SnapshotChecks
+METHOD public static bool IsValid(SnapshotOptions options)
+  RETURN Validator.TryValidateObject(options, new ValidationContext(options), null, true)
+METHOD public static SnapshotCache Cache(TimeProvider time, int cacheSeconds)
+  RETURN new SnapshotCache(time, Options.Create(new SnapshotOptions { CacheSeconds = cacheSeconds }))
+METHOD public static SnapshotDeadline Deadline(TimeProvider time, int timeoutMs)
+  RETURN new SnapshotDeadline(time, Options.Create(new SnapshotOptions { SnapshotTimeoutMs = timeoutMs }))
+METHOD public static SnapshotSource Source(ISnapshotReader reader, TimeProvider time, int cacheSeconds, RefreshGate gate)
+  RETURN new SnapshotSource(reader, Cache(time, cacheSeconds), gate, Deadline(time, 120000))
+FILE {{TestsFolder}}/LateReader.cs
+NAMESPACE {{TestsNs}}
+CLASS public sealed LateReader : ISnapshotReader
+FIELD private readonly FakeTimeProvider _time
+FIELD private readonly ReadResult _result
+CTOR public (FakeTimeProvider time, ReadResult result)
+  SET _time = time
+  SET _result = result
+PROP public int Calls { get; private set; }
+METHOD public Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+  SET Calls = Calls + 1
+  DO _time.Advance(TimeSpan.FromSeconds(121))
+  RETURN Task.FromResult(_result)
+FILE {{TestsFolder}}/CancellingReader.cs
+NAMESPACE {{TestsNs}}
+CLASS public sealed CancellingReader : ISnapshotReader
+FIELD private readonly CancellationTokenSource _caller
+FIELD private readonly ReadResult _result
+CTOR public (CancellationTokenSource caller, ReadResult result)
+  SET _caller = caller
+  SET _result = result
+PROP public int Calls { get; private set; }
+METHOD public async Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+  SET Calls = Calls + 1
+  AWAIT _caller.CancelAsync()
+  RETURN _result

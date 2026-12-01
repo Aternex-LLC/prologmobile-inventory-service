@@ -1,0 +1,172 @@
+FILE src/Inventory.Api/Upstream/BudgetStartHandler.cs
+NAMESPACE Inventory.Api
+CLASS public sealed BudgetStartHandler : DelegatingHandler
+FIELD public static readonly HttpRequestOptionsKey<long> StartKey = new(nameof(BudgetStartHandler))
+FIELD private readonly TimeProvider _timeProvider
+CTOR public (TimeProvider timeProvider)
+  SET _timeProvider = timeProvider
+METHOD protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+  DO request.Options.Set(StartKey, _timeProvider.GetTimestamp())
+  RETURN base.SendAsync(request, cancellationToken)
+FACT A_typed_client_resolves_with_the_configured_address
+  LET app = UpstreamClientChecks.App()
+  EXPECT app.Services.GetRequiredService<IRecordPageSource>() is RecordsClient
+  LET client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(IRecordPageSource).Name)
+  EXPECT client.BaseAddress == new Uri("http://127.0.0.1:9/")
+  EXPECT client.Timeout == Timeout.InfiniteTimeSpan
+  DO await app.DisposeAsync()
+FACT The_primary_handler_neither_follows_redirects_nor_keeps_cookies
+  AWAIT USING app = UpstreamClientChecks.App()
+  LET HttpMessageHandler current = app.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(typeof(IRecordPageSource).Name)
+  WHILE current is DelegatingHandler outer
+    SET current = outer.InnerHandler!
+  END
+  EXPECT current is SocketsHttpHandler { AllowAutoRedirect: false, UseCookies: false }
+FACT A_missing_api_key_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--Upstream:ApiKey=")
+  EXPECT AggregateException FROM await app.StartAsync()
+  DO await app.DisposeAsync()
+FACT A_base_url_without_a_trailing_slash_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--Upstream:BaseUrl=http://127.0.0.1:9/api")
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync())).ToString().Contains("Upstream:BaseUrl must be an https URI ending in /", StringComparison.Ordinal)
+  DO await app.DisposeAsync()
+FACT An_api_key_header_that_is_not_a_header_name_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--Upstream:ApiKeyHeader=Bad Header")
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync())).ToString().Contains("Upstream:ApiKeyHeader must be a request header name", StringComparison.Ordinal)
+  DO await app.DisposeAsync()
+FACT An_attempt_timeout_above_the_total_timeout_stops_the_service_at_start
+  LET app = UpstreamClientChecks.App("--Upstream:AttemptTimeoutMs=40000")
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync())).ToString().Contains("Upstream:AttemptTimeoutMs must be below Upstream:TotalTimeoutMs", StringComparison.Ordinal)
+  DO await app.DisposeAsync()
+
+FACT Every_request_carries_the_configured_api_key_header
+  USING handler = new ScriptedHandler(UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 1048576, "X-Custom-Key")
+  USING response = await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT handler.Requests[0].Headers.GetValues("X-Custom-Key").Single() == UpstreamClientChecks.Key
+FACT A_201_body_over_the_size_limit_is_dropped
+  LET body = new string('x', 2049)
+  USING handler = new ScriptedHandler(UpstreamAnswers.StatusText(HttpStatusCode.Created, body), UpstreamAnswers.StatusText(HttpStatusCode.Created, body), UpstreamAnswers.StatusText(HttpStatusCode.Created, body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT A_dropped_oversized_body_is_disposed
+  LET contents = new[] { new TrackedContent(new string('x', 2049)), new TrackedContent(new string('x', 2049)), new TrackedContent(new string('x', 2049)) }
+  USING handler = new ScriptedHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = contents[0] }), _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = contents[1] }), _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = contents[2] }))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT handler.Used > 0
+  EXPECT contents.Take(handler.Used).All(content => content.Disposed)
+FACT A_body_exactly_at_the_size_limit_is_returned
+  USING handler = new ScriptedHandler(UpstreamAnswers.Text(new string('x', 2048)))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT (await response.Content.ReadAsStringAsync()).Length == 2048
+FACT An_unsized_200_body_one_byte_over_the_size_limit_is_dropped
+  LET body = new string('x', 2049)
+  USING handler = new ScriptedHandler(UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body), UpstreamAnswers.Unsized(body))
+  USING client = UpstreamClientChecks.Client(handler, maxResponseBytes: 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
+  EXPECT handler.Used == 3
+FACT A_408_is_retried_and_the_next_response_is_returned
+  USING handler = new ScriptedHandler(UpstreamAnswers.StatusText(HttpStatusCode.RequestTimeout, "timed out"), UpstreamAnswers.Text("second response"))
+  USING client = UpstreamClientChecks.Client(handler)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root)
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT (await response.Content.ReadAsStringAsync()) == "second response"
+  EXPECT handler.Used == 2
+FACT A_201_stalled_body_obeys_the_attempt_timeout_with_default_completion
+  USING handler = new ScriptedHandler(UpstreamAnswers.StalledStatus(HttpStatusCode.Created), UpstreamAnswers.StalledStatus(HttpStatusCode.Created), UpstreamAnswers.StalledStatus(HttpStatusCode.Created))
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root, CancellationToken.None)
+
+FACT A_206_body_over_the_size_limit_is_dropped
+  LET body = new string('x', 2049)
+  USING handler = new ScriptedHandler(UpstreamAnswers.StatusText(HttpStatusCode.PartialContent, body), UpstreamAnswers.StatusText(HttpStatusCode.PartialContent, body), UpstreamAnswers.StatusText(HttpStatusCode.PartialContent, body))
+  USING client = UpstreamClientChecks.Client(handler, 100, 3000, 1000, 2048)
+  EXPECT HttpRequestException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT A_401_stalled_body_obeys_the_attempt_timeout
+  USING handler = new ScriptedHandler(UpstreamAnswers.StalledStatus(HttpStatusCode.Unauthorized), UpstreamAnswers.StalledStatus(HttpStatusCode.Unauthorized), UpstreamAnswers.StalledStatus(HttpStatusCode.Unauthorized))
+  USING client = UpstreamClientChecks.Client(handler)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT Caller_cancellation_while_the_body_stalls_is_not_retried
+  LET bodyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(bodyStarted))
+  USING client = UpstreamClientChecks.Client(handler, timeProvider: new FakeTimeProvider())
+  USING cancel = new CancellationTokenSource()
+  LET request = client.GetAsync(UpstreamClientChecks.Root, cancel.Token)
+  AWAIT bodyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5))
+  AWAIT cancel.CancelAsync()
+  LET error = await Record.ExceptionAsync(() => request.WaitAsync(TimeSpan.FromSeconds(5)))
+  EXPECT error is OperationCanceledException
+  EXPECT handler.Used == 1
+FACT A_request_that_never_succeeds_ends_at_the_total_timeout
+  USING handler = new ScriptedHandler(UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled(), UpstreamAnswers.Stalled())
+  USING client = UpstreamClientChecks.Client(handler, 100, 100)
+  EXPECT TimeoutRejectedException FROM await client.GetAsync(UpstreamClientChecks.Root)
+FACT Budget_checks_accept_missing_request_and_max_delay
+  LET timeProvider = new FakeTimeProvider()
+  LET options = UpstreamClientChecks.Options(100, 1000, 1000)
+  EXPECT UpstreamClientServices.ExceedsBudget(TimeSpan.FromMilliseconds(1), null, null, options, timeProvider) == false
+  EXPECT UpstreamClientServices.ExceedsBudget(null, null, null, options, timeProvider) == false
+FACT A_wait_equal_to_the_remaining_budget_is_allowed_and_one_tick_more_is_not
+  LET timeProvider = new FakeTimeProvider()
+  LET options = UpstreamClientChecks.Options(100, 1000, 1000)
+  USING request = new HttpRequestMessage()
+  DO request.Options.Set(BudgetStartHandler.StartKey, timeProvider.GetTimestamp())
+  EXPECT UpstreamClientServices.ExceedsBudget(TimeSpan.FromMilliseconds(1000), request, null, options, timeProvider) == false
+  EXPECT UpstreamClientServices.ExceedsBudget(TimeSpan.FromMilliseconds(1000) + TimeSpan.FromTicks(1), request, null, options, timeProvider) == true
+FACT A_503_retry_after_exceeding_remaining_time_returns_immediately
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMilliseconds(981))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.DelayedUnavailable(timeProvider, retryAfter))
+  USING client = UpstreamClientChecks.Client(handler, totalTimeoutMs: 1000, timeProvider: timeProvider)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.ServiceUnavailable
+  EXPECT handler.Used == 1
+FACT Retry_after_just_inside_remaining_budget_is_waited
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMilliseconds(1000))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.Throttled(retryAfter), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler, totalTimeoutMs: 1001, timeProvider: timeProvider)
+  LET request = client.GetAsync(UpstreamClientChecks.Root)
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(999))
+  EXPECT request.IsCompleted == false
+  EXPECT handler.Used == 1
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(1))
+  USING response = await request.WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT Retry_after_just_outside_remaining_budget_returns_the_response
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMilliseconds(1001))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.Throttled(retryAfter))
+  USING client = UpstreamClientChecks.Client(handler, totalTimeoutMs: 1000, timeProvider: timeProvider)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.TooManyRequests
+  EXPECT handler.Used == 1
+FACT A_retry_after_delta_delays_the_second_attempt
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(1))
+  AWAIT UpstreamClientChecks.VerifyRetryDelayAsync(timeProvider, UpstreamRetryAnswers.Throttled(retryAfter))
+FACT A_retry_after_date_uses_the_registered_clock
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(timeProvider.GetUtcNow().AddSeconds(1))
+  AWAIT UpstreamClientChecks.VerifyRetryDelayAsync(timeProvider, UpstreamRetryAnswers.Throttled(retryAfter))
+FACT A_past_retry_after_date_retries_immediately
+  LET timeProvider = new FakeTimeProvider()
+  LET retryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(timeProvider.GetUtcNow().AddSeconds(-1))
+  USING handler = new ScriptedHandler(UpstreamRetryAnswers.Throttled(retryAfter), UpstreamAnswers.Text("{}"))
+  USING client = UpstreamClientChecks.Client(handler, timeProvider: timeProvider)
+  USING response = await client.GetAsync(UpstreamClientChecks.Root).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT handler.Used == 2
+FACT The_configured_retry_delay_uses_the_registered_clock
+  LET timeProvider = new FakeTimeProvider()
+  AWAIT UpstreamClientChecks.VerifyRetryDelayAsync(timeProvider, UpstreamAnswers.StatusText(HttpStatusCode.ServiceUnavailable, ""), fixedRetryDelayMs: 1000)
+FACT Resilience_options_can_be_configured_without_a_registered_clock
+  LET services = new ServiceCollection()
+  DO services.AddSingleton(Microsoft.Extensions.Options.Options.Create(UpstreamClientChecks.Options(100, 3000, 1000)))
+  USING provider = services.BuildServiceProvider()
+  LET resilience = new Microsoft.Extensions.Http.Resilience.HttpStandardResilienceOptions()
+  DO UpstreamClientServices.Resilience(resilience, provider)
+  EXPECT resilience.Retry.Delay == TimeSpan.FromMilliseconds(1)

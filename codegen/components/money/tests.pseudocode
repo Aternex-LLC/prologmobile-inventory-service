@@ -1,0 +1,6 @@
+FILE {{TestsFolder}}/MoneyJson.cs
+USING System.Text.Json
+USING {{Ns}}
+NAMESPACE {{TestsNs}}
+CLASS public static MoneyJson
+FIELD public static readonly JsonSerializerOptions Options = new() { Converters = { new MoneyJsonConverter() } }

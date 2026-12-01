@@ -1,0 +1,13 @@
+FILE tests/Inventory.Tests/UnsizedContent.cs
+USING System.Net
+USING System.Text
+NAMESPACE Inventory.Tests
+CLASS public sealed UnsizedContent : HttpContent
+FIELD private readonly byte[] _body
+CTOR public (string body)
+  SET _body = Encoding.UTF8.GetBytes(body)
+METHOD protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+  RETURN stream.WriteAsync(_body.AsMemory()).AsTask()
+METHOD protected override bool TryComputeLength(out long length)
+  SET length = 0
+  RETURN false

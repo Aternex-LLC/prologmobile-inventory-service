@@ -1,0 +1,74 @@
+FILE src/Inventory.Api/Domain/RecordRules.cs
+USING System.Globalization
+NAMESPACE Inventory.Api
+CLASS public static RecordRules
+FIELD private static readonly string[] Formats = ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", "yyyy-MM-dd'T'HH:mm:ss'+00:00'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'+00:00'"]
+METHOD public static InventoryItem? ToItem(SourceRecord? record, Dictionary<string, string>? categories = null)
+  IF record is not { Id: int id, Price: decimal price, Quantity: int quantity } RETURN null
+  IF id < 1 RETURN null
+  RETURN Map(record, id, price, quantity, categories)
+METHOD internal static bool SamePriceScale(decimal? left, decimal? right)
+  RETURN left.GetValueOrDefault().Scale == right.GetValueOrDefault().Scale
+METHOD private static InventoryItem? Map(SourceRecord record, int id, decimal price, int quantity, Dictionary<string, string>? categories)
+  LET name = NormalizeText(record.Name)
+  LET category = NormalizeCategory(record.Category, categories)
+  IF name is null || category is null RETURN null
+  IF !TryReadUtc(record.LastUpdated, out var moment) RETURN null
+  RETURN new InventoryItem(id, name, category, price, quantity, moment)
+METHOD private static string? NormalizeText(string? text)
+  IF string.IsNullOrWhiteSpace(text) RETURN null
+  LET trimmed = text.AsSpan().Trim()
+  RETURN string.Create(trimmed.Length, trimmed, static (destination, source) => source.ToUpperInvariant(destination))
+METHOD private static string? NormalizeCategory(string? text, Dictionary<string, string>? categories)
+  IF string.IsNullOrWhiteSpace(text) RETURN null
+  IF categories is null RETURN NormalizeText(text)
+  IF categories.TryGetValue(text, out var cached) RETURN cached
+  LET normalized = NormalizeText(text)!
+  DO categories.Add(text, normalized)
+  RETURN normalized
+METHOD private static bool TryReadUtc(string? text, out DateTimeOffset moment)
+  SET moment = default
+  IF text is null RETURN false
+  IF text.Contains(".Z", StringComparison.Ordinal) || text.Contains(".+00:00", StringComparison.Ordinal) RETURN false
+  RETURN DateTimeOffset.TryParseExact(text, Formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out moment)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7)) == Sample.Item(7)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7)) == RecordRules.ToItem(Sample.Valid(7), new Dictionary<string, string>())
+EXAMPLE RecordRules.ToItem(Sample.Valid(7), null) == Sample.Item(7)
+EXAMPLE RecordRules.ToItem(null) == null
+EXAMPLE RecordRules.ToItem(null, new Dictionary<string, string>()) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Name = " Item 7 ", Category = " Tools\t" }) == Sample.Item(7)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Category = "  home & kitchen " })!.Category == "HOME & KITCHEN"
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Name = " Barcode Scanner MK-1037 " })!.Name == "BARCODE SCANNER MK-1037"
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Category = "Office Supplies " })!.Category == RecordRules.ToItem(Sample.Valid(8) with { Category = "OFFICE SUPPLIES" })!.Category
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Id = null }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(1)) == Sample.Item(1)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Id = 0 }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Id = -1 }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Name = null }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Name = "  " }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Category = "" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Name = " " + new string('A', 200) + " " })!.Name.Length == 200
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Name = new string('A', 201) })!.Name.Length == 201
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Category = " " + new string('A', 200) + " " })!.Category.Length == 200
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Category = new string('A', 201) })!.Category.Length == 201
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Price = null }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Price = -0.01m })!.Price == -0.01m
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Quantity = null }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Quantity = -1 })!.Quantity == -1
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Quantity = 0 })!.Quantity == 0
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { Price = 0m })!.Price == 0m
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = null }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T12:30:00" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "not a dateZ" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T12:30:00.Z" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T12:30:00.+00:00" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15 12:30:00Z" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00+02:00" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00+00:00" })!.LastUpdated == Sample.Moment.AddHours(7)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00.5Z" })!.LastUpdated == Sample.Moment.AddHours(7).AddMilliseconds(500)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00.5+00:00" })!.LastUpdated == Sample.Moment.AddHours(7).AddMilliseconds(500)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00.1234567Z" })!.LastUpdated == Sample.Moment.AddHours(7).AddTicks(1234567)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00.1234567+00:00" })!.LastUpdated == Sample.Moment.AddHours(7).AddTicks(1234567)
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00.12345678Z" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T19:30:00.12345678+00:00" }) == null
+EXAMPLE RecordRules.ToItem(Sample.Valid(7) with { LastUpdated = "2026-10-15T12:30:00Z" })!.LastUpdated.Equals(new DateTimeOffset(2026, 10, 15, 12, 30, 0, TimeSpan.Zero))
