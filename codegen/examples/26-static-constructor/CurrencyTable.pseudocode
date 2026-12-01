@@ -1,0 +1,9 @@
+FILE Examples/Statics/CurrencyTable.cs
+USING System.Collections.Frozen
+NAMESPACE Examples.Statics
+CLASS public static CurrencyTable
+FIELD private static readonly FrozenDictionary<string, int> Decimals
+CTOR static ()
+  SET Decimals = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["USD"] = 2, ["JPY"] = 0, ["KWD"] = 3 }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase)
+METHOD public static int DecimalsFor(string currency)
+  RETURN Decimals.TryGetValue(currency, out var places) ? places : 2

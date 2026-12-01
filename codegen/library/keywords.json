@@ -1,0 +1,634 @@
+[
+ {
+  "keyword": "FILE",
+  "level": "declaration",
+  "syntax": "FILE <path>",
+  "writes": "the path the C# file is written to",
+  "find": "^FILE ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "USING",
+  "level": "declaration",
+  "syntax": "USING <namespace>",
+  "writes": "using <namespace>; (well-known types add their own)",
+  "find": "^USING ",
+  "example": "06-record-properties"
+ },
+ {
+  "keyword": "NAMESPACE",
+  "level": "declaration",
+  "syntax": "NAMESPACE <name>",
+  "writes": "namespace <name>;",
+  "find": "^NAMESPACE ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "ATTR",
+  "level": "declaration",
+  "syntax": "ATTR <attribute>",
+  "writes": "[<attribute>] on the next type, member or value",
+  "find": "^ATTR ",
+  "example": "06-record-properties"
+ },
+ {
+  "keyword": "CLASS",
+  "level": "type",
+  "syntax": "CLASS <modifiers> <name, primary constructor, bases> where ...",
+  "writes": "a class",
+  "find": "^CLASS ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "STRUCT",
+  "level": "type",
+  "syntax": "STRUCT <modifiers> <name and bases>",
+  "writes": "a struct, readonly struct or ref struct",
+  "find": "^STRUCT ",
+  "example": "14-struct"
+ },
+ {
+  "keyword": "RECORD",
+  "level": "type",
+  "syntax": "RECORD <modifiers> [struct] <name>(<parameters>) <bases>",
+  "writes": "a record or record struct",
+  "find": "^RECORD ",
+  "example": "04-record-positional"
+ },
+ {
+  "keyword": "INTERFACE",
+  "level": "type",
+  "syntax": "INTERFACE <modifiers> <name and bases> where ...",
+  "writes": "an interface",
+  "find": "^INTERFACE ",
+  "example": "07-interface"
+ },
+ {
+  "keyword": "ENUM",
+  "level": "type",
+  "syntax": "ENUM <modifiers> <name> : <underlying type>",
+  "writes": "an enum",
+  "find": "^ENUM ",
+  "example": "08-enum"
+ },
+ {
+  "keyword": "DELEGATE",
+  "level": "type",
+  "syntax": "DELEGATE <modifiers> <return type> <Name>(<parameters>)",
+  "writes": "a delegate type",
+  "find": "^DELEGATE ",
+  "example": "17-delegate"
+ },
+ {
+  "keyword": "CONST",
+  "level": "member",
+  "syntax": "CONST <access> <type> <Name> = <value>",
+  "writes": "a constant",
+  "find": "^CONST ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "FIELD",
+  "level": "member",
+  "syntax": "FIELD <declaration>",
+  "writes": "a field",
+  "find": "^FIELD ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "CTOR",
+  "level": "member",
+  "syntax": "CTOR <access> (<parameters>) : base(...)",
+  "writes": "a constructor; CTOR static () is a static constructor",
+  "find": "^CTOR ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "EVENT",
+  "level": "member",
+  "syntax": "EVENT <modifiers> <delegate type> <Name>",
+  "writes": "an event",
+  "find": "^EVENT ",
+  "example": "25-events"
+ },
+ {
+  "keyword": "PROP",
+  "level": "member",
+  "syntax": "PROP <declaration>",
+  "writes": "a property, or with GET/SET/INIT sections a property or indexer with accessor bodies",
+  "find": "^PROP ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "METHOD",
+  "level": "member",
+  "syntax": "METHOD <signature>",
+  "writes": "a method, operator, conversion or interface member",
+  "find": "^METHOD ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "VALUE",
+  "level": "member",
+  "syntax": "VALUE <Name> = <value>",
+  "writes": "an enum member",
+  "find": "^VALUE ",
+  "example": "08-enum"
+ },
+ {
+  "keyword": "EXTENSION",
+  "level": "member",
+  "syntax": "EXTENSION <receiver> ... END",
+  "writes": "a C# 14 extension block",
+  "find": "^EXTENSION ",
+  "example": "23-extension-block"
+ },
+ {
+  "keyword": "INJECT",
+  "level": "term",
+  "syntax": "INJECT <Type> <name>",
+  "writes": "a readonly field, constructor parameter, null check and assignment",
+  "find": "^INJECT ",
+  "example": "41-http-json"
+ },
+ {
+  "keyword": "LOGGER",
+  "level": "term",
+  "syntax": "LOGGER",
+  "writes": "INJECT ILogger<ThisType> logger and the using",
+  "find": "^LOGGER$",
+  "example": "40-inject-logger-options"
+ },
+ {
+  "keyword": "OPTIONS",
+  "level": "term",
+  "syntax": "OPTIONS <Type> <name>",
+  "writes": "a readonly field from IOptions<Type>.Value, with the parameter, null check and using",
+  "find": "^OPTIONS ",
+  "example": "40-inject-logger-options"
+ },
+ {
+  "keyword": "GET",
+  "level": "accessor",
+  "syntax": "GET (under a PROP)",
+  "writes": "a get accessor; no steps is get;",
+  "find": "^  GET$",
+  "example": "24-property-accessors"
+ },
+ {
+  "keyword": "SET",
+  "level": "accessor",
+  "syntax": "[access] SET (under a PROP)",
+  "writes": "a set accessor",
+  "find": "^  SET$",
+  "example": "24-property-accessors"
+ },
+ {
+  "keyword": "INIT",
+  "level": "accessor",
+  "syntax": "INIT (under a PROP)",
+  "writes": "an init accessor",
+  "find": "^  INIT$",
+  "example": "24-property-accessors"
+ },
+ {
+  "keyword": "NOTNULL",
+  "level": "step",
+  "syntax": "NOTNULL <parameter>",
+  "writes": "ArgumentNullException.ThrowIfNull(<parameter>);",
+  "find": "^\\s+NOTNULL ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "SET",
+  "level": "step",
+  "syntax": "SET <target> = <expression>",
+  "writes": "an assignment, including +=, ??=",
+  "find": "^\\s+SET \\S",
+  "example": "01-class"
+ },
+ {
+  "keyword": "LET",
+  "level": "step",
+  "syntax": "LET <name> = <expression> | LET (<a>, <b>) = <expression>",
+  "writes": "var <name> = <expression>;",
+  "find": "^\\s+LET [a-z(]",
+  "example": "01-class"
+ },
+ {
+  "keyword": "LET <type>",
+  "level": "step",
+  "syntax": "LET <type> <name> = <expression>",
+  "writes": "<type> <name> = <expression>;",
+  "find": "^\\s+LET \\S+ \\w+ =",
+  "example": "35-expressions"
+ },
+ {
+  "keyword": "USING",
+  "level": "step",
+  "syntax": "USING <name> = <expression>",
+  "writes": "using var <name> = <expression>;",
+  "find": "^\\s+USING ",
+  "example": "12-async-service"
+ },
+ {
+  "keyword": "AWAIT USING",
+  "level": "step",
+  "syntax": "AWAIT USING <name> = <expression>",
+  "writes": "await using var <name> = <expression>;",
+  "find": "^\\s+AWAIT USING ",
+  "example": "32-await-using"
+ },
+ {
+  "keyword": "DO",
+  "level": "step",
+  "syntax": "DO <statement>",
+  "writes": "<statement>;",
+  "find": "^\\s+DO \\S",
+  "example": "01-class"
+ },
+ {
+  "keyword": "AWAIT",
+  "level": "step",
+  "syntax": "AWAIT <expression>",
+  "writes": "await <expression>;",
+  "find": "^\\s+AWAIT (?!USING|FOREACH)",
+  "example": "32-await-using"
+ },
+ {
+  "keyword": "RETURN",
+  "level": "step",
+  "syntax": "RETURN [<expression>]",
+  "writes": "return <expression>; or return;",
+  "find": "^\\s+RETURN",
+  "example": "01-class"
+ },
+ {
+  "keyword": "THROW",
+  "level": "step",
+  "syntax": "THROW [<expression>]",
+  "writes": "throw <expression>; or a rethrow",
+  "find": "^\\s+THROW",
+  "example": "34-exception-filters"
+ },
+ {
+  "keyword": "YIELD",
+  "level": "step",
+  "syntax": "YIELD <expression>",
+  "writes": "yield return <expression>;",
+  "find": "^\\s+YIELD (?!BREAK)",
+  "example": "03-iterator"
+ },
+ {
+  "keyword": "YIELD BREAK",
+  "level": "step",
+  "syntax": "YIELD BREAK",
+  "writes": "yield break;",
+  "find": "^\\s+YIELD BREAK$",
+  "example": "30-async-streams"
+ },
+ {
+  "keyword": "BREAK",
+  "level": "step",
+  "syntax": "BREAK | IF <condition> BREAK",
+  "writes": "break;",
+  "find": "BREAK$",
+  "example": "13-generic-class"
+ },
+ {
+  "keyword": "CONTINUE",
+  "level": "step",
+  "syntax": "CONTINUE | IF <condition> CONTINUE",
+  "writes": "continue;",
+  "find": "CONTINUE$",
+  "example": "13-generic-class"
+ },
+ {
+  "keyword": "IF",
+  "level": "block",
+  "syntax": "IF <condition> THROW|RETURN|BREAK|CONTINUE <value> | IF <condition> ... END",
+  "writes": "an if",
+  "find": "^\\s+IF ",
+  "example": "01-class"
+ },
+ {
+  "keyword": "ELSE IF",
+  "level": "block",
+  "syntax": "ELSE IF <condition>",
+  "writes": "else if",
+  "find": "^\\s+ELSE IF ",
+  "example": "02-static-class"
+ },
+ {
+  "keyword": "ELSE",
+  "level": "block",
+  "syntax": "ELSE",
+  "writes": "else",
+  "find": "^\\s+ELSE$",
+  "example": "02-static-class"
+ },
+ {
+  "keyword": "FOREACH",
+  "level": "block",
+  "syntax": "FOREACH <variable> in <expression> ... END",
+  "writes": "foreach",
+  "find": "^\\s+FOREACH ",
+  "example": "13-generic-class"
+ },
+ {
+  "keyword": "AWAIT FOREACH",
+  "level": "block",
+  "syntax": "AWAIT FOREACH <variable> in <expression> ... END",
+  "writes": "await foreach",
+  "find": "^\\s+AWAIT FOREACH ",
+  "example": "30-async-streams"
+ },
+ {
+  "keyword": "FOR",
+  "level": "block",
+  "syntax": "FOR <initializer>; <condition>; <iterator> ... END",
+  "writes": "for",
+  "find": "^\\s+FOR ",
+  "example": "03-iterator"
+ },
+ {
+  "keyword": "WHILE",
+  "level": "block",
+  "syntax": "WHILE <condition> ... END",
+  "writes": "while",
+  "find": "^\\s+WHILE ",
+  "example": "13-generic-class"
+ },
+ {
+  "keyword": "DO ... END WHILE",
+  "level": "block",
+  "syntax": "DO ... END WHILE <condition>",
+  "writes": "do { } while (<condition>);",
+  "find": "^\\s+END WHILE ",
+  "example": "28-do-while"
+ },
+ {
+  "keyword": "TRY",
+  "level": "block",
+  "syntax": "TRY ... CATCH <Type> <name> WHEN <condition> ... FINALLY ... END",
+  "writes": "try / catch / finally",
+  "find": "^\\s+TRY$",
+  "example": "34-exception-filters"
+ },
+ {
+  "keyword": "CATCH",
+  "level": "block",
+  "syntax": "CATCH [<Type> [<name>]] [WHEN <condition>]",
+  "writes": "catch, with an optional filter",
+  "find": "^\\s+CATCH ",
+  "example": "34-exception-filters"
+ },
+ {
+  "keyword": "FINALLY",
+  "level": "block",
+  "syntax": "FINALLY",
+  "writes": "finally",
+  "find": "^\\s+FINALLY$",
+  "example": "34-exception-filters"
+ },
+ {
+  "keyword": "SWITCH",
+  "level": "block",
+  "syntax": "SWITCH <expression> ... CASE <pattern> [WHEN <condition>] ... DEFAULT ... END",
+  "writes": "a switch statement; break; is added where needed",
+  "find": "^\\s+SWITCH ",
+  "example": "27-switch"
+ },
+ {
+  "keyword": "DEFAULT",
+  "level": "block",
+  "syntax": "DEFAULT",
+  "writes": "default:",
+  "find": "^\\s+DEFAULT$",
+  "example": "27-switch"
+ },
+ {
+  "keyword": "switch expression",
+  "level": "block",
+  "syntax": "RETURN|LET|SET <...> switch ... CASE <pattern> => <value> ... END",
+  "writes": "a switch expression",
+  "find": " switch$",
+  "example": "27-switch"
+ },
+ {
+  "keyword": "LOCK",
+  "level": "block",
+  "syntax": "LOCK <expression> ... END",
+  "writes": "lock",
+  "find": "^\\s+LOCK ",
+  "example": "31-lock-checked"
+ },
+ {
+  "keyword": "CHECKED",
+  "level": "block",
+  "syntax": "CHECKED ... END",
+  "writes": "a checked block",
+  "find": "^\\s+CHECKED$",
+  "example": "31-lock-checked"
+ },
+ {
+  "keyword": "UNCHECKED",
+  "level": "block",
+  "syntax": "UNCHECKED ... END",
+  "writes": "an unchecked block",
+  "find": "^\\s+UNCHECKED$",
+  "example": "31-lock-checked"
+ },
+ {
+  "keyword": "LOCAL",
+  "level": "block",
+  "syntax": "LOCAL <signature> ... END",
+  "writes": "a local function",
+  "find": "^\\s+LOCAL ",
+  "example": "29-local-functions"
+ },
+ {
+  "keyword": "GUARD NOT NULL",
+  "level": "term",
+  "syntax": "GUARD <x> NOT NULL",
+  "writes": "ArgumentNullException.ThrowIfNull(x);",
+  "find": "GUARD \\S+ NOT NULL$",
+  "example": "22-extension-methods"
+ },
+ {
+  "keyword": "GUARD NOT EMPTY",
+  "level": "term",
+  "syntax": "GUARD <x> NOT EMPTY",
+  "writes": "ArgumentException.ThrowIfNullOrWhiteSpace(x);",
+  "find": "GUARD \\S+ NOT EMPTY$",
+  "example": "40-inject-logger-options"
+ },
+ {
+  "keyword": "GUARD NOT NEGATIVE",
+  "level": "term",
+  "syntax": "GUARD <x> NOT NEGATIVE",
+  "writes": "ArgumentOutOfRangeException.ThrowIfNegative(x);",
+  "find": "GUARD \\S+ NOT NEGATIVE$",
+  "example": "22-extension-methods"
+ },
+ {
+  "keyword": "GUARD POSITIVE",
+  "level": "term",
+  "syntax": "GUARD <x> POSITIVE",
+  "writes": "ArgumentOutOfRangeException.ThrowIfNegativeOrZero(x);",
+  "find": "GUARD \\S+ POSITIVE$",
+  "example": "20-partial-class"
+ },
+ {
+  "keyword": "GUARD NOT ZERO",
+  "level": "term",
+  "syntax": "GUARD <x> NOT ZERO",
+  "writes": "ArgumentOutOfRangeException.ThrowIfZero(x);",
+  "find": "GUARD \\S+ NOT ZERO$",
+  "example": "42-guards"
+ },
+ {
+  "keyword": "GUARD AT LEAST",
+  "level": "term",
+  "syntax": "GUARD <x> AT LEAST <a>",
+  "writes": "ArgumentOutOfRangeException.ThrowIfLessThan(x, a);",
+  "find": "GUARD \\S+ AT LEAST ",
+  "example": "14-struct"
+ },
+ {
+  "keyword": "GUARD AT MOST",
+  "level": "term",
+  "syntax": "GUARD <x> AT MOST <b>",
+  "writes": "ArgumentOutOfRangeException.ThrowIfGreaterThan(x, b);",
+  "find": "GUARD \\S+ AT MOST ",
+  "example": "42-guards"
+ },
+ {
+  "keyword": "GUARD IN",
+  "level": "term",
+  "syntax": "GUARD <x> IN <a>..<b>",
+  "writes": "ThrowIfLessThan(x, a) and ThrowIfGreaterThan(x, b)",
+  "find": "GUARD \\S+ IN \\S+\\.\\.",
+  "example": "24-property-accessors"
+ },
+ {
+  "keyword": "GUARD DEFINED",
+  "level": "term",
+  "syntax": "GUARD <x> DEFINED",
+  "writes": "throws ArgumentOutOfRangeException unless Enum.IsDefined(x)",
+  "find": "GUARD \\S+ DEFINED$",
+  "example": "42-guards"
+ },
+ {
+  "keyword": "GUARD NOT CANCELLED",
+  "level": "term",
+  "syntax": "GUARD <token> NOT CANCELLED",
+  "writes": "token.ThrowIfCancellationRequested();",
+  "find": "GUARD \\S+ NOT CANCELLED$",
+  "example": "42-guards"
+ },
+ {
+  "keyword": "GUARD NOT DISPOSED",
+  "level": "term",
+  "syntax": "GUARD <flag> NOT DISPOSED",
+  "writes": "ObjectDisposedException.ThrowIf(flag, this);",
+  "find": "GUARD \\S+ NOT DISPOSED$",
+  "example": "33-dispose"
+ },
+ {
+  "keyword": "LOG",
+  "level": "term",
+  "syntax": "LOG <Level> <Name> \"<template>\" (<type> <name>, ...)",
+  "writes": "a [LoggerMessage] partial method Log<Name> on the class (made partial) and a call to it",
+  "find": "^\\s+LOG ",
+  "example": "40-inject-logger-options"
+ },
+ {
+  "keyword": "HTTP GET",
+  "level": "term",
+  "syntax": "HTTP GET <uri> AS <Type> INTO <name>",
+  "writes": "GET with _httpClient and the method's CancellationToken, status check, JSON read into var <name>",
+  "find": "HTTP GET ",
+  "example": "41-http-json"
+ },
+ {
+  "keyword": "HTTP POST",
+  "level": "term",
+  "syntax": "HTTP POST <uri> JSON <body> [AS <Type> INTO <name>]",
+  "writes": "POST as JSON, status check, optional JSON read",
+  "find": "HTTP POST ",
+  "example": "41-http-json"
+ },
+ {
+  "keyword": "HTTP PUT",
+  "level": "term",
+  "syntax": "HTTP PUT <uri> JSON <body> [AS <Type> INTO <name>]",
+  "writes": "PUT as JSON, status check, optional JSON read",
+  "find": "HTTP PUT ",
+  "example": "41-http-json"
+ },
+ {
+  "keyword": "HTTP DELETE",
+  "level": "term",
+  "syntax": "HTTP DELETE <uri>",
+  "writes": "DELETE and status check",
+  "find": "HTTP DELETE ",
+  "example": "41-http-json"
+ },
+ {
+  "keyword": "TESTS",
+  "level": "tests",
+  "syntax": "TESTS <folder> <namespace>",
+  "writes": "where this type's generated tests go (or pseudocode.json at the project root)",
+  "find": "^TESTS ",
+  "example": "60-inline-tests"
+ },
+ {
+  "keyword": "SUBJECT",
+  "level": "tests",
+  "syntax": "SUBJECT <expression>",
+  "writes": "var subject = <expression>; in every test that uses subject; for an implementation of an interface with contract tests, how to build it",
+  "find": "^SUBJECT ",
+  "example": "60-inline-tests"
+ },
+ {
+  "keyword": "EXAMPLE",
+  "level": "tests",
+  "syntax": "EXAMPLE <actual> == <expected> | EXAMPLE <condition>",
+  "writes": "one [Fact]: Assert.Equal, Assert.Null/True/False, or Assert.True",
+  "find": "^EXAMPLE ",
+  "example": "60-inline-tests"
+ },
+ {
+  "keyword": "THROWS",
+  "level": "tests",
+  "syntax": "THROWS <Exception> <call>",
+  "writes": "one [Fact]: Assert.Throws (ThrowsAsync when the call starts with await)",
+  "find": "^THROWS ",
+  "example": "60-inline-tests"
+ },
+ {
+  "keyword": "FACT",
+  "level": "tests",
+  "syntax": "FACT <Name> then indented steps",
+  "writes": "one [Fact] with those steps; async and Async-suffixed when a step awaits",
+  "find": "^FACT ",
+  "example": "60-inline-tests"
+ },
+ {
+  "keyword": "EXPECT",
+  "level": "tests",
+  "syntax": "EXPECT <actual> == <expected> | EXPECT <condition> | EXPECT <Exception> FROM <call>",
+  "writes": "an assertion inside a FACT",
+  "find": "^\\s+EXPECT ",
+  "example": "60-inline-tests"
+ },
+ {
+  "keyword": "contract tests",
+  "level": "tests",
+  "syntax": "EXAMPLE/THROWS/FACT on an INTERFACE",
+  "writes": "an abstract <Name>Contract test class; every class implementing the interface gets <Class><Name>ContractTests running all of it against its SUBJECT",
+  "find": "^INTERFACE ",
+  "example": "61-interface-contracts"
+ }
+]

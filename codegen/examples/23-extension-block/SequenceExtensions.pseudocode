@@ -1,0 +1,8 @@
+FILE Examples/Extensions/SequenceExtensions.cs
+NAMESPACE Examples.Extensions
+CLASS public static SequenceExtensions
+EXTENSION <T>(IReadOnlyList<T> items)
+PROP public bool IsEmpty => items.Count == 0
+METHOD public T? SecondOrDefault()
+  RETURN items.Count > 1 ? items[1] : default
+END

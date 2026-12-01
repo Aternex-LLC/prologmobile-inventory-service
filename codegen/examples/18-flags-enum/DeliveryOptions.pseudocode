@@ -1,0 +1,9 @@
+FILE Examples/Enums/DeliveryOptions.cs
+NAMESPACE Examples.Enums
+ATTR Flags
+ENUM public DeliveryOptions : byte
+VALUE None = 0
+VALUE Express = 1 << 0
+VALUE Signature = 1 << 1
+VALUE Insured = 1 << 2
+VALUE Weekend = 1 << 3

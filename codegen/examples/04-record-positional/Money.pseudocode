@@ -1,0 +1,3 @@
+FILE Examples/Records/Money.cs
+NAMESPACE Examples.Records
+RECORD public sealed Money(decimal Amount, string Currency)

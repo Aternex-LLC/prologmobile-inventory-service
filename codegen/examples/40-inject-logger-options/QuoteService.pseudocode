@@ -1,0 +1,14 @@
+FILE Examples/Services/QuoteService.cs
+USING Examples.Classes
+NAMESPACE Examples.Services
+CLASS public sealed QuoteService
+INJECT ShippingQuoteCalculator calculator
+LOGGER
+OPTIONS QuoteOptions options
+METHOD public decimal Quote(string region, int weightGrams, decimal orderTotal)
+  GUARD region NOT EMPTY
+  GUARD weightGrams IN 1..ShippingQuoteCalculator.MaxPackageWeightGrams
+  GUARD orderTotal NOT NEGATIVE
+  LET quote = _calculator.Quote(weightGrams, region, _options.Express, orderTotal)
+  LOG Information Quoted "Quoted {Quote} for {Region}" (decimal quote, string region)
+  RETURN quote

@@ -1,0 +1,6 @@
+{{attributes}}
+{{modifiers}} record {{name}}
+{{constraints}}
+{
+    {{members}}
+}

@@ -1,0 +1,8 @@
+FILE Examples/Contracts/RegionRateTable.cs
+TESTS Examples/Contracts Examples.Contracts.Tests
+NAMESPACE Examples.Contracts
+CLASS public sealed RegionRateTable : IRateTable
+FIELD private readonly Dictionary<string, decimal> _rates = new(StringComparer.OrdinalIgnoreCase) { ["EU"] = 2.1m, ["US"] = 3.5m }
+METHOD public decimal RateFor(string region)
+  RETURN _rates.TryGetValue(region, out var rate) ? rate : throw new KeyNotFoundException(region)
+SUBJECT new RegionRateTable()

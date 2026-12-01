@@ -1,0 +1,21 @@
+FILE Examples/AsyncStreams/OrderFeed.cs
+USING System.Runtime.CompilerServices
+NAMESPACE Examples.AsyncStreams
+CLASS public sealed OrderFeed
+INJECT Func<int, CancellationToken, Task<IReadOnlyList<string>>> fetchPage
+METHOD public async IAsyncEnumerable<string> ReadAllAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+  FOR var page = 1; ; page++
+    LET orders = await _fetchPage(page, cancellationToken)
+    IF orders.Count == 0
+      YIELD BREAK
+    END
+    FOREACH var order in orders
+      YIELD order
+    END
+  END
+METHOD public async Task<int> CountAsync(CancellationToken cancellationToken)
+  LET count = 0
+  AWAIT FOREACH var order in ReadAllAsync(cancellationToken)
+    DO count += order.Length > 0 ? 1 : 0
+  END
+  RETURN count

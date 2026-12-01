@@ -1,0 +1,15 @@
+FILE Examples/Services/CatalogClient.cs
+NAMESPACE Examples.Services
+CLASS public sealed CatalogClient
+INJECT HttpClient httpClient
+METHOD public async Task<IReadOnlyList<string>> GetSkusAsync(string category, CancellationToken cancellationToken)
+  GUARD category NOT EMPTY
+  HTTP GET new Uri($"api/categories/{category}/skus", UriKind.Relative) AS string[] INTO skus
+  RETURN skus ?? []
+METHOD public async Task RenameAsync(string sku, string name, CancellationToken cancellationToken)
+  HTTP POST new Uri($"api/skus/{sku}/name", UriKind.Relative) JSON new { name }
+METHOD public async Task<string> ReplaceAsync(string sku, string name, CancellationToken cancellationToken)
+  HTTP PUT new Uri($"api/skus/{sku}", UriKind.Relative) JSON new { name } AS string INTO updated
+  RETURN updated ?? sku
+METHOD public async Task DeleteAsync(string sku, CancellationToken cancellationToken)
+  HTTP DELETE new Uri($"api/skus/{sku}", UriKind.Relative)

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="coverlet.collector" PrivateAssets="all" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <Using Include="Xunit" />
+    <Using Include="System.Net" />
+    <Using Include="Inventory.Api" />
+    <ProjectReference Include="../../src/Inventory.Api/Inventory.Api.csproj" />
+    <ProjectReference Include="../../src/Inventory.Mock/Inventory.Mock.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,68 @@
+FILE src/Inventory.Api/Domain/PageRules.cs
+NAMESPACE Inventory.Api
+CLASS public static PageRules
+CONST public int MinPageSize = 1
+CONST public int MaxPageSize = 25
+METHOD public static int ExpectedPages(int totalRecords, int pageSize)
+  GUARD pageSize POSITIVE
+  LET full = totalRecords / pageSize
+  LET remainder = totalRecords % pageSize
+  RETURN remainder == 0 ? full : full + 1
+METHOD public static Problem? FirstPageProblem(RecordPage page, int pageSize)
+  GUARD page NOT NULL
+  RETURN IsConsistentFirst(page, pageSize) ? null : Problem.PageMismatch
+METHOD public static Problem? NextPageProblem(RecordPage page, RecordPage first, int number)
+  GUARD page NOT NULL
+  GUARD first NOT NULL
+  RETURN IsConsistentNext(page, first, number) ? null : Problem.PageMismatch
+METHOD private static bool IsConsistentFirst(RecordPage page, int pageSize)
+  RETURN page.Page == 1 && IsAcceptedSize(page.PageSize, pageSize) && HasPlausibleTotals(page)
+METHOD private static bool IsAcceptedSize(int reported, int requested)
+  RETURN reported == requested && requested >= MinPageSize && requested <= MaxPageSize
+METHOD private static bool HasPlausibleTotals(RecordPage page)
+  RETURN page.TotalRecords >= 0 && page.TotalPages >= ExpectedPages(page.TotalRecords, page.PageSize) && (page.TotalRecords > 0 || page.TotalPages <= 1)
+METHOD private static bool SameTotals(RecordPage page, RecordPage first)
+  RETURN page.PageSize == first.PageSize && page.TotalPages == first.TotalPages && page.TotalRecords == first.TotalRecords
+METHOD private static bool IsConsistentNext(RecordPage page, RecordPage first, int number)
+  RETURN page.Page == number && SameTotals(page, first)
+THROWS ArgumentOutOfRangeException PageRules.ExpectedPages(1, 0)
+THROWS ArgumentOutOfRangeException PageRules.ExpectedPages(1, -1)
+EXAMPLE PageRules.ExpectedPages(1, 1) == 1
+EXAMPLE PageRules.ExpectedPages(0, 20) == 0
+EXAMPLE PageRules.ExpectedPages(157, 20) == 8
+EXAMPLE PageRules.ExpectedPages(160, 20) == 8
+EXAMPLE PageRules.ExpectedPages(161, 20) == 9
+EXAMPLE PageRules.ExpectedPages(int.MaxValue, 25) == 85899346
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2)), 2) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 0, 0), 2) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 1, 1, Sample.Valid(1)), 2) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(2, 2, 2, 3, Sample.Valid(1), Sample.Valid(2)), 2) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 3, 1, 3, Sample.Valid(1), Sample.Valid(2), Sample.Valid(3)), 2) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 0, -1), 2) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 1, -1), 2) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 1, 3, Sample.Valid(1), Sample.Valid(2)), 2) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 4, 3, Sample.Valid(1), Sample.Valid(2)), 2) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 3, 1, Sample.Valid(1)), 2) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 1, 0), 2) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 2, 0), 2) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 0, 0, 0), 0) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 0, 0, 0), 1) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 1, 1, 1, Sample.Valid(1)), 0) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 26, 1, 1, Sample.Valid(1)), 25) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 1, 1, 1, Sample.Valid(1)), 1) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 25, 1, 1, Sample.Valid(1)), 25) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 26, 1, 1, Sample.Valid(1)), 26) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, -1, 3, Sample.Valid(1), Sample.Valid(2)), 2) == Problem.PageMismatch
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2), Sample.Valid(3)), 2) == null
+EXAMPLE PageRules.FirstPageProblem(Sample.Page(1, 2, 2, 3, Sample.Valid(1)), 2) == null
+EXAMPLE PageRules.NextPageProblem(Sample.Page(2, 2, 2, 3, Sample.Valid(3)), Sample.Page(1, 2, 2, 3), 2) == null
+EXAMPLE PageRules.NextPageProblem(Sample.Page(1, 2, 2, 3, Sample.Valid(3)), Sample.Page(1, 2, 2, 3), 2) == Problem.PageMismatch
+EXAMPLE PageRules.NextPageProblem(Sample.Page(2, 3, 2, 3, Sample.Valid(3)), Sample.Page(1, 2, 2, 3), 2) == Problem.PageMismatch
+EXAMPLE PageRules.NextPageProblem(Sample.Page(2, 2, 3, 3, Sample.Valid(3)), Sample.Page(1, 2, 2, 3), 2) == Problem.PageMismatch
+EXAMPLE PageRules.NextPageProblem(Sample.Page(2, 2, 2, 4, Sample.Valid(3)), Sample.Page(1, 2, 2, 3), 2) == Problem.PageMismatch
+EXAMPLE PageRules.NextPageProblem(Sample.Page(2, 2, 2, 3, Sample.Valid(2), Sample.Valid(3), Sample.Valid(4)), Sample.Page(1, 2, 2, 3), 2) == null
+EXAMPLE PageRules.NextPageProblem(Sample.Page(2, 2, 2, 3), Sample.Page(1, 2, 2, 3), 2) == null
+THROWS ArgumentNullException PageRules.FirstPageProblem(null!, 2)
+THROWS ArgumentNullException PageRules.NextPageProblem(null!, Sample.Page(1, 2, 2, 3), 2)
+THROWS ArgumentNullException PageRules.NextPageProblem(Sample.Page(1, 2, 2, 3), null!, 2)
+LIMITS pageSize PageRules.ExpectedPages(1, _)

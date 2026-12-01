@@ -1,0 +1,6 @@
+{{attributes}}
+{{modifiers}} struct {{name}}
+{{constraints}}
+{
+    {{members}}
+}

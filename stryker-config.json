@@ -1,0 +1,16 @@
+{
+  "stryker-config": {
+    "ignore-methods": [
+      "*Exception.ctor"
+    ],
+    "reporters": [
+      "json",
+      "cleartext"
+    ],
+    "thresholds": {
+      "high": 100,
+      "low": 100,
+      "break": 100
+    }
+  }
+}
