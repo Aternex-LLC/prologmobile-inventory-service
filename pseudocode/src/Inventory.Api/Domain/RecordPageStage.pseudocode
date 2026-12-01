@@ -1,0 +1,125 @@
+FILE src/Inventory.Api/Domain/RecordPageStage.cs
+NAMESPACE Inventory.Api
+CLASS internal sealed RecordPageStage
+FIELD private readonly IReadOnlyDictionary<int, SourceRecord> _existing
+FIELD private readonly Dictionary<string, string> _categories
+FIELD private readonly Dictionary<int, SourceRecord> _seen = []
+FIELD private readonly List<InventoryItem> _items = []
+FIELD private readonly IReadOnlyList<InventoryItem> _itemView
+FIELD private readonly IReadOnlyDictionary<int, SourceRecord> _seenView
+CTOR public (IReadOnlyDictionary<int, SourceRecord> existing, Dictionary<string, string>? categories = null)
+  GUARD existing NOT NULL
+  SET _existing = existing
+  SET _categories = categories ?? new Dictionary<string, string>(StringComparer.Ordinal)
+  SET _itemView = _items.AsReadOnly()
+  SET _seenView = new System.Collections.ObjectModel.ReadOnlyDictionary<int, SourceRecord>(_seen)
+PROP public IReadOnlyList<InventoryItem> Items => _itemView
+PROP public IReadOnlyDictionary<int, SourceRecord> Seen => _seenView
+METHOD public CollectFailed? AdmitAll(RecordPage page)
+  GUARD page NOT NULL
+  FOREACH record in page.Records
+    LET failure = AdmitRecord(record, page.Page)
+    IF failure is not null RETURN failure
+  END
+  RETURN null
+METHOD private CollectFailed? AdmitRecord(SourceRecord record, int page)
+  LET item = RecordRules.ToItem(record, _categories)
+  IF item is null RETURN new CollectFailed(Problem.InvalidRecord, page, IdOf(record), 0)
+  LET copy = FindCopy(item.Id)
+  IF copy is not null
+    RETURN IsExactRepeat(copy, record) ? null : new CollectFailed(Problem.ConflictingRecord, page, item.Id, 0)
+  END
+  SET _seen[item.Id] = record
+  DO _items.Add(item)
+  RETURN null
+METHOD private SourceRecord? FindCopy(int id)
+  IF _seen.TryGetValue(id, out var copy) RETURN copy
+  RETURN _existing.GetValueOrDefault(id)
+METHOD private static bool IsExactRepeat(SourceRecord copy, SourceRecord record)
+  RETURN copy == record && RecordRules.SamePriceScale(copy.Price, record.Price)
+METHOD private static int IdOf(SourceRecord record)
+  RETURN record.Id ?? 0
+THROWS ArgumentNullException new RecordPageStage(null!)
+THROWS ArgumentNullException new RecordPageStage(new Dictionary<int, SourceRecord>()).AdmitAll(null!)
+FACT Repeated_raw_categories_share_the_normalized_string
+  LET categories = new Dictionary<string, string>(StringComparer.Ordinal)
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>(), categories)
+  EXPECT stage.AdmitAll(Sample.Page(1, 2, 1, 2, Sample.Valid(1) with { Category = " tools " }, Sample.Valid(2) with { Category = " tools " })) == null
+  EXPECT stage.Items.Count == 2
+  EXPECT stage.Items[0].Category == "TOOLS"
+  EXPECT stage.Items[1].Category == "TOOLS"
+  EXPECT ReferenceEquals(stage.Items[0].Category, stage.Items[1].Category) == true
+  EXPECT stage.AdmitAll(Sample.Page(2, 1, 2, 1, Sample.Valid(3) with { Category = null })) == new CollectFailed(Problem.InvalidRecord, 2, 3, 0)
+  EXPECT stage.AdmitAll(Sample.Page(3, 1, 3, 1, Sample.Valid(3) with { Id = 0 })) == new CollectFailed(Problem.InvalidRecord, 3, 0, 0)
+  EXPECT ReferenceEquals(categories[" tools "], stage.Items[0].Category) == true
+FACT Empty_existing_dictionary_accepts_an_empty_page
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  EXPECT stage.AdmitAll(Sample.Page(1, 1, 0, 0)) == null
+  DO Assert.Empty(stage.Items)
+FACT Staged_views_are_cached
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  EXPECT ReferenceEquals(stage.Items, stage.Items) == true
+  EXPECT ReferenceEquals(stage.Seen, stage.Seen) == true
+FACT Staged_items_cannot_be_mutated_through_the_view
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  EXPECT stage.AdmitAll(Sample.Page(1, 1, 1, 1, Sample.Valid(1))) == null
+  EXPECT NotSupportedException FROM ((IList<InventoryItem>)stage.Items).Clear()
+  EXPECT stage.Items.Single().Id == 1
+FACT Staged_records_cannot_be_mutated_through_the_view
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  EXPECT stage.AdmitAll(Sample.Page(1, 1, 1, 1, Sample.Valid(1))) == null
+  EXPECT NotSupportedException FROM ((IDictionary<int, SourceRecord>)stage.Seen).Clear()
+  EXPECT stage.Seen.ContainsKey(1)
+FACT Exact_repeats_in_existing_and_staged_records_are_ignored
+  LET existing = Sample.Valid(1)
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord> { [1] = existing })
+  LET added = Sample.Valid(2)
+  EXPECT stage.AdmitAll(Sample.Page(3, 3, 3, 2, existing with { }, added, added with { })) == null
+  EXPECT stage.Items.Select(item => item.Id).ToArray() == new[] { 2 }
+  EXPECT stage.Seen.Keys.ToArray() == new[] { 2 }
+  EXPECT stage.Seen[2] == added
+FACT A_conflicting_existing_copy_stops_admission_and_retains_prior_stage_state
+  LET existing = Sample.Valid(1)
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord> { [1] = existing })
+  LET added = Sample.Valid(2)
+  EXPECT stage.AdmitAll(Sample.Page(4, 3, 4, 3, added, existing with { Name = "Changed" }, Sample.Valid(3))) == new CollectFailed(Problem.ConflictingRecord, 4, 1, 0)
+  EXPECT stage.Items.Select(item => item.Id).ToArray() == new[] { 2 }
+  EXPECT stage.Seen.Keys.ToArray() == new[] { 2 }
+  EXPECT stage.Seen[2] == added
+FACT A_scale_conflict_with_an_existing_copy_is_refused
+  LET existing = Sample.Valid(2) with { Price = 123.0m }
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord> { [2] = existing })
+  EXPECT stage.AdmitAll(Sample.Page(5, 2, 5, 1, existing with { Price = 123.00m })) == new CollectFailed(Problem.ConflictingRecord, 5, 2, 0)
+  DO Assert.Empty(stage.Items)
+FACT A_conflicting_staged_copy_is_refused
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  LET added = Sample.Valid(2) with { Price = 1.0m }
+  EXPECT stage.AdmitAll(Sample.Page(5, 2, 5, 1, added, added with { Price = 1.00m })) == new CollectFailed(Problem.ConflictingRecord, 5, 2, 0)
+  EXPECT stage.Items.Select(item => item.Id).ToArray() == new[] { 2 }
+  EXPECT stage.Seen.Keys.ToArray() == new[] { 2 }
+  EXPECT stage.Seen[2] == added
+FACT An_invalid_record_stops_admission_and_retains_prior_stage_state
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  LET added = Sample.Valid(2)
+  EXPECT stage.AdmitAll(Sample.Page(6, 3, 6, 3, added, Sample.Valid(3) with { Name = " " }, Sample.Valid(4))) == new CollectFailed(Problem.InvalidRecord, 6, 3, 0)
+  EXPECT stage.Items.Select(item => item.Id).ToArray() == new[] { 2 }
+  EXPECT stage.Seen.Keys.ToArray() == new[] { 2 }
+  EXPECT stage.Seen[2] == added
+FACT A_record_with_a_missing_id_is_invalid
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  EXPECT stage.AdmitAll(Sample.Page(7, 1, 7, 1, Sample.Valid(1) with { Id = null })) == new CollectFailed(Problem.InvalidRecord, 7, 0, 0)
+FACT A_copy_that_differs_only_in_spacing_is_a_conflict
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  DO stage.AdmitAll(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2)))
+  EXPECT stage.AdmitAll(Sample.Page(2, 2, 2, 3, Sample.Valid(2) with { Name = " Item 2" }, Sample.Valid(3))) == new CollectFailed(Problem.ConflictingRecord, 2, 2, 0)
+FACT A_copy_whose_price_has_a_different_scale_is_a_conflict
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  DO stage.AdmitAll(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2) with { Price = 1.0m }))
+  EXPECT stage.AdmitAll(Sample.Page(2, 2, 2, 3, Sample.Valid(2) with { Price = 1.00m }, Sample.Valid(3))) == new CollectFailed(Problem.ConflictingRecord, 2, 2, 0)
+FACT A_copy_with_the_same_instant_written_differently_is_a_conflict
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  DO stage.AdmitAll(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2)))
+  EXPECT stage.AdmitAll(Sample.Page(2, 2, 2, 3, Sample.Valid(2) with { LastUpdated = "2026-10-15T14:30:00+00:00" }, Sample.Valid(3))) == new CollectFailed(Problem.ConflictingRecord, 2, 2, 0)
+FACT A_bad_record_is_refused_as_soon_as_its_page_arrives
+  LET stage = new RecordPageStage(new Dictionary<int, SourceRecord>())
+  EXPECT stage.AdmitAll(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2) with { Name = " " })) == new CollectFailed(Problem.InvalidRecord, 1, 2, 0)

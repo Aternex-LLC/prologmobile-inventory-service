@@ -1,0 +1,3 @@
+FILE src/Inventory.Api/Domain/CategorySummary.cs
+NAMESPACE Inventory.Api
+RECORD public sealed CategorySummary(string Category, decimal TotalInventoryValue, int AvailableRecordCount, InventoryItem MostRecentlyUpdated, IReadOnlyList<InventoryItem> Items)

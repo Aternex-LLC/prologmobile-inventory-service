@@ -1,0 +1,13 @@
+FILE src/Inventory.Api/Hosting/RateOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Api
+CLASS public sealed RateOptions
+CONST public string SectionName = "Host"
+ATTR Range(1, 100000)
+PROP public int RequestsPerMinute { get; set; } = 60
+EXAMPLE new RateOptions().RequestsPerMinute == 60
+EXAMPLE HostChecks.IsValid(new RateOptions()) == true
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 1 }) == true
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 0 }) == false
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 100000 }) == true
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 100001 }) == false

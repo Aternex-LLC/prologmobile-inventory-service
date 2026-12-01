@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Money/IMoneyFormatter.cs
+NAMESPACE Inventory.Api
+INTERFACE public IMoneyFormatter
+METHOD string Display(decimal amount)

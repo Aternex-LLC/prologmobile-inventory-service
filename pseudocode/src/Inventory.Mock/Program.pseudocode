@@ -1,8 +1,9 @@
 FILE src/Inventory.Mock/Program.cs
 USING System.Diagnostics.CodeAnalysis
 NAMESPACE Inventory.Mock
-CLASS public static Program
-ATTR ExcludeFromCodeCoverage(Justification = "Host entry point until the plan specifies this project")
+CLASS public static MockEntryPoint
+ATTR ExcludeFromCodeCoverage(Justification = "Process entry point; the mock host is tested with a real server")
 METHOD public static async Task Main(string[] args)
-  AWAIT USING app = WebApplication.CreateBuilder(args).Build()
+  AWAIT USING app = MockProgram.CreateMockApp(args)
   AWAIT app.RunAsync()
+THROWS ArgumentNullException await Inventory.Mock.MockEntryPoint.Main(null!)

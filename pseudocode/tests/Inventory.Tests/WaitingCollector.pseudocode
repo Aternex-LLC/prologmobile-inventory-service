@@ -1,0 +1,11 @@
+FILE tests/Inventory.Tests/WaitingCollector.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed WaitingCollector : IInventoryCollector
+METHOD public async Task<CollectResult> CollectAsync(CancellationToken cancellationToken)
+  DO await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken)
+  RETURN new Collected([])
+FACT A_waiting_collector_observes_cancellation
+  USING cancellation = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken.None)
+  DO cancellation.CancelAfter(TimeSpan.FromMilliseconds(50))
+  LET error = await Record.ExceptionAsync(() => new WaitingCollector().CollectAsync(cancellation.Token).WaitAsync(TimeSpan.FromSeconds(5)))
+  EXPECT error is OperationCanceledException

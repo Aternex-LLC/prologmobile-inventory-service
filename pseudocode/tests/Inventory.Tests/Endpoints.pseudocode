@@ -1,0 +1,10 @@
+FILE tests/Inventory.Tests/Endpoints.cs
+USING Microsoft.Extensions.Logging
+NAMESPACE Inventory.Tests
+CLASS public static Endpoints
+METHOD public static InventoryEndpoint Create(IInventoryCollector collector, RefreshGate gate, TimeProvider? time = null, int cacheSeconds = 0, ILogger<InventoryEndpoint>? logger = null)
+  RETURN new InventoryEndpoint(logger ?? new ListLogger<InventoryEndpoint>(), SnapshotChecks.Source(Reader(collector), time ?? TimeProvider.System, cacheSeconds, gate))
+METHOD public static InventoryReader Reader(IInventoryCollector collector)
+  RETURN new InventoryReader(collector, new InventoryAggregator(), Endpoints.Mapper())
+METHOD public static ResponseMapper Mapper()
+  RETURN new ResponseMapper(new UsdFormatter())

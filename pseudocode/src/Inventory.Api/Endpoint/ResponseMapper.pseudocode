@@ -1,0 +1,146 @@
+FILE src/Inventory.Api/Endpoint/ResponseMapper.cs
+USING System.Collections.Immutable
+USING Inventory.Api.Common
+NAMESPACE Inventory.Api
+CLASS public sealed ResponseMapper : IResponseMapper
+INJECT IMoneyFormatter formatter
+METHOD public InventoryResponse Map(AggregateResult result)
+  GUARD result NOT NULL
+  LET places = result.MoneyPlaces
+  RETURN new InventoryResponse(result.Categories.Select(summary => Category(summary, places)).ToImmutableList(), result.ExcludedItems.Select(entry => Excluded(entry, places)).ToImmutableList())
+METHOD private ExcludedItemResponse Excluded(ExcludedItem entry, int places)
+  LET item = entry.Item
+  LET (price, display) = Money(item.Price, places)
+  RETURN new ExcludedItemResponse(item.Id, item.Name, item.Category, price, display, item.Quantity, item.LastUpdated.UtcDateTime, entry.Reason)
+METHOD private CategoryResponse Category(CategorySummary summary, int places)
+  LET newest = summary.MostRecentlyUpdated
+  LET (total, display) = Money(summary.TotalInventoryValue, places)
+  RETURN new CategoryResponse(summary.Category, total, display, summary.AvailableRecordCount, new RecordReference(newest.Id, newest.Name, newest.LastUpdated.UtcDateTime), summary.Items.Select(item => Item(item, places)).ToImmutableList())
+METHOD private ItemResponse Item(InventoryItem item, int places)
+  LET (price, display) = Money(item.Price, places)
+  RETURN new ItemResponse(item.Id, item.Name, price, display, item.Quantity, item.LastUpdated.UtcDateTime)
+METHOD private (decimal Value, string Display) Money(decimal amount, int places)
+  LET value = amount.AsCurrency(places)
+  RETURN (value, _formatter.Display(value))
+FACT Non_null_formatter_and_result_map_successfully
+  LET mapper = new ResponseMapper(new UsdFormatter())
+  LET item = Sample.Item(1)
+  LET result = new AggregateResult([new CategorySummary("TOOLS", 10m, 1, item, [item])], [], 2)
+  LET response = mapper.Map(result)
+  EXPECT response.Categories.Single().Category == "TOOLS"
+FACT Aggregated_precision_reaches_every_mapped_money_field
+  LET aggregate = new InventoryAggregator().Summarize([Sample.Item(1, "TOOLS", 2.5m, 1), Sample.Item(2, "DISCONTINUED", 0.1234m, 1)])
+  LET response = Endpoints.Mapper().Map(aggregate)
+  EXPECT response.Categories.Single().TotalInventoryValueDisplay == "$2.5000"
+  EXPECT response.Categories.Single().Items.Single().PriceDisplay == "$2.5000"
+  EXPECT response.ExcludedItems.Single().PriceDisplay == "$0.1234"
+FACT Mapped_collections_reject_mutation
+  LET item = Sample.Item(1)
+  LET excluded = Sample.Item(2)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("TOOLS", 10m, 1, item, [item])], [new ExcludedItem(excluded, "Quantity is zero")], 2))
+  EXPECT response.Categories is ImmutableList<CategoryResponse>
+  EXPECT response.Categories is not List<CategoryResponse>
+  EXPECT response.ExcludedItems is ImmutableList<ExcludedItemResponse>
+  EXPECT response.ExcludedItems is not List<ExcludedItemResponse>
+  EXPECT response.Categories.Single().Items is ImmutableList<ItemResponse>
+  EXPECT response.Categories.Single().Items is not List<ItemResponse>
+  EXPECT NotSupportedException FROM ((IList<CategoryResponse>)response.Categories).Clear()
+  EXPECT NotSupportedException FROM ((IList<ExcludedItemResponse>)response.ExcludedItems).Clear()
+  EXPECT NotSupportedException FROM ((IList<ItemResponse>)response.Categories.Single().Items).Clear()
+  EXPECT Assert.Single(response.Categories).Category == "TOOLS"
+  EXPECT Assert.Single(response.ExcludedItems).Id == 2
+  EXPECT Assert.Single(response.Categories.Single().Items).Id == 1
+FACT A_category_carries_its_figures_money_and_items
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", 1800m, 2, Sample.Item(2), [Sample.Item(1), Sample.Item(2)])], [], 2)).Categories.Single()
+  EXPECT response.Category == "Tools"
+  EXPECT response.TotalInventoryValue == 1800m
+  EXPECT response.TotalInventoryValueDisplay == "$1,800.00"
+  EXPECT response.AvailableRecordCount == 2
+  EXPECT response.MostRecentlyUpdated == new RecordReference(2, "ITEM 2", Sample.Moment.AddHours(2).UtcDateTime)
+  EXPECT response.Items.Select(item => item.Id).ToArray() == new[] { 1, 2 }
+FACT The_most_recent_reference_has_utc_kind
+  LET item = Sample.Item(2)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", 10m, 1, item, [item])], [], 2)).Categories.Single()
+  EXPECT response.MostRecentlyUpdated.LastUpdated.Kind == DateTimeKind.Utc
+FACT An_item_carries_its_price_as_cents_and_as_a_display_string
+  LET item = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", 10m, 1, Sample.Item(3), [Sample.Item(3)])], [], 2)).Categories.Single().Items.Single()
+  EXPECT item == new ItemResponse(3, "ITEM 3", 2.50m, "$2.50", 4, Sample.Moment.AddHours(3).UtcDateTime)
+  EXPECT item.LastUpdated.Kind == DateTimeKind.Utc
+FACT A_single_one_decimal_source_price_uses_two_places
+  LET item = Sample.Item(1, "TOOLS", 2.5m, 2)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("TOOLS", 5.0m, 1, item, [item])], [], 2)).Categories.Single()
+  EXPECT response.TotalInventoryValueDisplay == "$5.00"
+  EXPECT response.Items.Single().PriceDisplay == "$2.50"
+  EXPECT decimal.GetBits(response.TotalInventoryValue)[3] >> 16 == 2
+  EXPECT decimal.GetBits(response.Items.Single().Price)[3] >> 16 == 2
+FACT Whole_number_source_prices_use_two_places_for_all_money_fields
+  LET item = Sample.Item(1, "TOOLS", 10m, 2)
+  LET excluded = Sample.Item(2, "DISCONTINUED", 3m, 1)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("TOOLS", 20m, 1, item, [item])], [new ExcludedItem(excluded, "Category is discontinued")], 2))
+  EXPECT response.Categories.Single().TotalInventoryValueDisplay == "$20.00"
+  EXPECT response.Categories.Single().Items.Single().PriceDisplay == "$10.00"
+  EXPECT response.ExcludedItems.Single().PriceDisplay == "$3.00"
+  EXPECT decimal.GetBits(response.Categories.Single().TotalInventoryValue)[3] >> 16 == 2
+  EXPECT decimal.GetBits(response.Categories.Single().Items.Single().Price)[3] >> 16 == 2
+  EXPECT decimal.GetBits(response.ExcludedItems.Single().Price)[3] >> 16 == 2
+FACT A_three_decimal_source_price_keeps_three_places_everywhere
+  LET item = Sample.Item(3, "Tools", 0.333m, 3)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", 0.999m, 1, item, [item])], [], 3)).Categories.Single()
+  EXPECT (response.TotalInventoryValue, response.TotalInventoryValueDisplay) == (0.999m, "$0.999")
+  EXPECT (response.Items.Single().Price, response.Items.Single().PriceDisplay) == (0.333m, "$0.333")
+FACT An_excluded_six_decimal_price_sets_places_for_every_mapped_money_field
+  LET first = Sample.Item(1, "TOOLS", 2.5m, 1)
+  LET second = Sample.Item(2, "BOOKS", 3.25m, 1)
+  LET excluded = Sample.Item(3, "DISCONTINUED", 0.123456m, 1)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("TOOLS", 2.5m, 1, first, [first]), new CategorySummary("BOOKS", 3.25m, 1, second, [second])], [new ExcludedItem(excluded, "Category is discontinued")], 6))
+  EXPECT response.Categories.Select(category => category.TotalInventoryValueDisplay).ToArray() == new[] { "$2.500000", "$3.250000" }
+  EXPECT response.Categories.Select(category => category.Items.Single().PriceDisplay).ToArray() == new[] { "$2.500000", "$3.250000" }
+  EXPECT response.ExcludedItems.Single().PriceDisplay == "$0.123456"
+  EXPECT response.Categories.All(category => decimal.GetBits(category.TotalInventoryValue)[3] >> 16 == 6 && decimal.GetBits(category.Items.Single().Price)[3] >> 16 == 6)
+  EXPECT decimal.GetBits(response.ExcludedItems.Single().Price)[3] >> 16 == 6
+FACT A_seven_decimal_price_in_another_category_clamps_every_mapped_money_field_to_six
+  LET first = Sample.Item(1, "TOOLS", 2.5m, 1)
+  LET second = Sample.Item(2, "BOOKS", 0.1234567m, 1)
+  LET excluded = Sample.Item(3, "DISCONTINUED", 3.25m, 1)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("TOOLS", 2.5m, 1, first, [first]), new CategorySummary("BOOKS", 0.1234567m, 1, second, [second])], [new ExcludedItem(excluded, "Category is discontinued")], 6))
+  EXPECT response.Categories.Select(category => category.TotalInventoryValueDisplay).ToArray() == new[] { "$2.500000", "$0.123457" }
+  EXPECT response.Categories.Select(category => category.Items.Single().PriceDisplay).ToArray() == new[] { "$2.500000", "$0.123457" }
+  EXPECT response.ExcludedItems.Single().PriceDisplay == "$3.250000"
+  EXPECT response.Categories.All(category => decimal.GetBits(category.TotalInventoryValue)[3] >> 16 == 6 && decimal.GetBits(category.Items.Single().Price)[3] >> 16 == 6)
+  EXPECT decimal.GetBits(response.ExcludedItems.Single().Price)[3] >> 16 == 6
+FACT Two_decimal_source_prices_round_once_to_cents
+  LET item = Sample.Item(3, "Tools", 2.25m, 3)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", 6.755m, 1, item, [item])], [], 2)).Categories.Single()
+  EXPECT (response.TotalInventoryValue, response.TotalInventoryValueDisplay) == (6.76m, "$6.76")
+  EXPECT (response.Items.Single().Price, response.Items.Single().PriceDisplay) == (2.25m, "$2.25")
+FACT A_value_below_the_cent_midpoint_rounds_down
+  LET item = Sample.Item(3, "Tools", 2.25m, 3)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", 6.744m, 1, item, [item])], [], 2)).Categories.Single()
+  EXPECT (response.TotalInventoryValue, response.TotalInventoryValueDisplay) == (6.74m, "$6.74")
+FACT A_midpoint_with_an_even_cent_rounds_away_from_zero
+  LET item = Sample.Item(3, "Tools", 2.25m, 3)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", 6.745m, 1, item, [item])], [], 2)).Categories.Single()
+  EXPECT (response.TotalInventoryValue, response.TotalInventoryValueDisplay) == (6.75m, "$6.75")
+FACT A_negative_midpoint_with_an_even_cent_rounds_away_from_zero
+  LET item = Sample.Item(3, "Tools", 2.25m, 3)
+  LET response = Endpoints.Mapper().Map(new AggregateResult([new CategorySummary("Tools", -6.745m, 1, item, [item])], [], 2)).Categories.Single()
+  EXPECT (response.TotalInventoryValue, response.TotalInventoryValueDisplay) == (-6.75m, "-$6.75")
+FACT An_excluded_record_carries_its_reason_and_money_fields
+  LET response = Endpoints.Mapper().Map(new AggregateResult([], [new ExcludedItem(Sample.Item(3, "DISCONTINUED", 2.5m, 4), "Category is discontinued")], 2))
+  EXPECT response.ExcludedItems.Single() == new ExcludedItemResponse(3, "ITEM 3", "DISCONTINUED", 2.50m, "$2.50", 4, Sample.Moment.AddHours(3).UtcDateTime, "Category is discontinued")
+FACT An_excluded_record_has_utc_kind
+  LET response = Endpoints.Mapper().Map(new AggregateResult([], [new ExcludedItem(Sample.Item(3, "DISCONTINUED", 2.5m, 4), "Category is discontinued")], 2))
+  EXPECT response.ExcludedItems.Single().LastUpdated.Kind == DateTimeKind.Utc
+FACT A_negative_excluded_price_keeps_its_sign_and_is_rounded_once
+  LET response = Endpoints.Mapper().Map(new AggregateResult([], [new ExcludedItem(Sample.Item(4, "TOOLS", -1.005m, 2), "Price is negative")], 3))
+  EXPECT (response.ExcludedItems.Single().Price, response.ExcludedItems.Single().PriceDisplay) == (-1.005m, "-$1.005")
+FACT A_negative_excluded_price_midpoint_rounds_away_from_zero_at_six_places
+  LET response = Endpoints.Mapper().Map(new AggregateResult([], [new ExcludedItem(Sample.Item(4, "TOOLS", -1.0000005m, 2), "Price is negative")], 6))
+  EXPECT (response.ExcludedItems.Single().Price, response.ExcludedItems.Single().PriceDisplay) == (-1.000001m, "-$1.000001")
+FACT No_summaries_map_to_no_categories
+  EXPECT Endpoints.Mapper().Map(new AggregateResult([], [], 2)).Categories.Count is 0
+FACT A_valid_formatter_and_result_pass_the_null_guards
+  LET mapper = new ResponseMapper(new UsdFormatter())
+  EXPECT mapper.Map(new AggregateResult([], [], 2)).Categories.Count is 0
+THROWS ArgumentNullException new ResponseMapper(null!)
+THROWS ArgumentNullException Endpoints.Mapper().Map(null!)

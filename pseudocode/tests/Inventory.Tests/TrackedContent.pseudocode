@@ -1,0 +1,7 @@
+FILE tests/Inventory.Tests/TrackedContent.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed TrackedContent(string body) : StringContent(body)
+PROP public bool Disposed { get; private set; }
+METHOD protected override void Dispose(bool disposing)
+  SET Disposed = true
+  DO base.Dispose(disposing)

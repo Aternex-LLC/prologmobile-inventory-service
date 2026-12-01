@@ -1,0 +1,323 @@
+FILE {{Folder}}/SnapshotOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE {{Ns}}
+CLASS public sealed SnapshotOptions
+CONST public string SectionName = "{{Section}}"
+ATTR Range(0, 86400)
+PROP public int CacheSeconds { get; set; } = 60
+ATTR Range(1000, 3600000)
+PROP public int SnapshotTimeoutMs { get; set; } = 120000
+EXAMPLE new SnapshotOptions().CacheSeconds == 60
+EXAMPLE new SnapshotOptions().SnapshotTimeoutMs == 120000
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions()) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = 0 }) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = -1 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = 86401 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 999 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 3600001 }) == false
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { CacheSeconds = 86400 }) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 1000 }) == true
+EXAMPLE SnapshotChecks.IsValid(new SnapshotOptions { SnapshotTimeoutMs = 3600000 }) == true
+FILE {{Folder}}/ReadResult.cs
+NAMESPACE {{Ns}}
+RECORD public sealed ReadResult({{Snapshot}}? Snapshot, {{Failure}}? Failure)
+FILE {{Folder}}/ISnapshotReader.cs
+NAMESPACE {{Ns}}
+INTERFACE public ISnapshotReader
+METHOD Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+FILE {{Folder}}/CachedSnapshot.cs
+NAMESPACE {{Ns}}
+RECORD public sealed CachedSnapshot({{Snapshot}} Snapshot, long Stamp)
+FILE {{Folder}}/ISnapshotCache.cs
+USING System.Diagnostics.CodeAnalysis
+NAMESPACE {{Ns}}
+INTERFACE public ISnapshotCache
+METHOD bool TryGet([NotNullWhen(true)] out {{Snapshot}}? snapshot)
+METHOD void Store({{Snapshot}} snapshot)
+FILE {{Folder}}/SnapshotCache.cs
+USING System.Diagnostics.CodeAnalysis
+NAMESPACE {{Ns}}
+CLASS public sealed SnapshotCache : ISnapshotCache
+FIELD private CachedSnapshot? _latest
+INJECT TimeProvider time
+OPTIONS SnapshotOptions options
+METHOD public bool TryGet([NotNullWhen(true)] out {{Snapshot}}? snapshot)
+  LET latest = Volatile.Read(ref _latest)
+  LET fresh = IsFresh(latest)
+  SET snapshot = fresh ? latest!.Snapshot : null
+  RETURN fresh
+METHOD public void Store({{Snapshot}} snapshot)
+  GUARD snapshot NOT NULL
+  DO Volatile.Write(ref _latest, new CachedSnapshot(snapshot, _time.GetTimestamp()))
+METHOD private bool IsFresh(CachedSnapshot? latest)
+  RETURN latest is not null && _time.GetElapsedTime(latest.Stamp) < TimeSpan.FromSeconds(_options.CacheSeconds)
+FACT A_stored_snapshot_is_served_until_the_cache_window_ends
+  LET time = new FakeTimeProvider()
+  LET cache = SnapshotChecks.Cache(time, 60)
+  LET snapshot = {{SampleSnapshot}}
+  DO cache.Store(snapshot)
+  EXPECT cache.TryGet(out var first) && ReferenceEquals(first, snapshot)
+  DO time.Advance(TimeSpan.FromSeconds(59))
+  EXPECT cache.TryGet(out var later) && ReferenceEquals(later, snapshot)
+  DO time.Advance(TimeSpan.FromSeconds(1))
+  EXPECT cache.TryGet(out var expired) == false
+  EXPECT expired == null
+FACT A_snapshot_stored_later_replaces_the_earlier_one
+  LET cache = SnapshotChecks.Cache(new FakeTimeProvider(), 60)
+  LET newer = {{SampleSnapshot}}
+  DO cache.Store({{SampleSnapshot}})
+  DO cache.Store(newer)
+  EXPECT cache.TryGet(out var served) && ReferenceEquals(served, newer)
+FACT Nothing_is_served_before_a_snapshot_is_stored
+  EXPECT SnapshotChecks.Cache(new FakeTimeProvider(), 60).TryGet(out _) == false
+FACT A_cache_window_of_zero_turns_caching_off
+  LET cache = SnapshotChecks.Cache(new FakeTimeProvider(), 0)
+  DO cache.Store({{SampleSnapshot}})
+  EXPECT cache.TryGet(out _) == false
+THROWS ArgumentNullException new SnapshotCache(null!, Options.Create(new SnapshotOptions()))
+THROWS ArgumentNullException new SnapshotCache(new FakeTimeProvider(), null!)
+THROWS ArgumentNullException SnapshotChecks.Cache(new FakeTimeProvider(), 60).Store(null!)
+FILE {{Folder}}/IRefreshGate.cs
+NAMESPACE {{Ns}}
+INTERFACE public IRefreshGate
+METHOD Task<T> ExclusiveAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+FILE {{Folder}}/RefreshGate.cs
+NAMESPACE {{Ns}}
+CLASS public sealed RefreshGate : IRefreshGate, IDisposable
+FIELD private readonly SemaphoreSlim _refresh = new(1, 1)
+METHOD public async Task<T> ExclusiveAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+  GUARD work NOT NULL
+  AWAIT _refresh.WaitAsync(cancellationToken)
+  TRY
+    RETURN await work(cancellationToken)
+  FINALLY
+    DO _refresh.Release()
+  END
+METHOD public void Dispose()
+  DO _refresh.Dispose()
+FACT Exclusive_work_runs_one_at_a_time
+  USING gate = new RefreshGate()
+  LET release = new TaskCompletionSource<int>()
+  LET first = gate.ExclusiveAsync(token => release.Task, CancellationToken.None)
+  LET second = gate.ExclusiveAsync(token => Task.FromResult(2), CancellationToken.None)
+  EXPECT second.IsCompleted == false
+  DO release.SetResult(1)
+  EXPECT await first == 1
+  EXPECT await second == 2
+FACT Waiting_for_exclusive_work_honours_the_callers_cancellation
+  USING gate = new RefreshGate()
+  EXPECT TaskCanceledException FROM await gate.ExclusiveAsync(token => Task.FromResult(1), new CancellationToken(true))
+FACT Exclusive_work_must_be_given
+  USING gate = new RefreshGate()
+  EXPECT ArgumentNullException FROM await gate.ExclusiveAsync<int>(null!, CancellationToken.None)
+FACT A_disposed_gate_refuses_exclusive_work
+  USING gate = new RefreshGate()
+  DO gate.Dispose()
+  EXPECT ObjectDisposedException FROM await gate.ExclusiveAsync(token => Task.FromResult(1), CancellationToken.None)
+FACT A_cancelled_queued_waiter_releases_no_permit_and_later_work_runs
+  USING gate = new RefreshGate()
+  LET release = new TaskCompletionSource<int>()
+  USING caller = new CancellationTokenSource()
+  LET first = gate.ExclusiveAsync(token => release.Task, CancellationToken.None)
+  LET second = gate.ExclusiveAsync(token => Task.FromResult(2), caller.Token)
+  AWAIT caller.CancelAsync()
+  EXPECT OperationCanceledException FROM await second
+  LET third = gate.ExclusiveAsync(token => Task.FromResult(3), CancellationToken.None)
+  EXPECT third.IsCompleted == false
+  DO release.SetResult(1)
+  EXPECT await first == 1
+  EXPECT await third == 3
+FILE {{Folder}}/ISnapshotDeadline.cs
+NAMESPACE {{Ns}}
+INTERFACE public ISnapshotDeadline
+METHOD Task<ReadResult> RunAsync(Func<CancellationToken, Task<ReadResult>> read, CancellationToken cancellationToken)
+FILE {{Folder}}/SnapshotDeadline.cs
+NAMESPACE {{Ns}}
+CLASS public sealed SnapshotDeadline : ISnapshotDeadline
+INJECT TimeProvider time
+OPTIONS SnapshotOptions options
+METHOD public async Task<ReadResult> RunAsync(Func<CancellationToken, Task<ReadResult>> read, CancellationToken cancellationToken)
+  GUARD read NOT NULL
+  USING deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(_options.SnapshotTimeoutMs), _time)
+  USING linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token)
+  TRY
+    LET result = await read(linked.Token)
+    DO cancellationToken.ThrowIfCancellationRequested()
+    IF deadline.IsCancellationRequested RETURN Late()
+    RETURN result
+  CATCH OperationCanceledException WHEN deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested
+    RETURN Late()
+  END
+METHOD private static ReadResult Late()
+  RETURN new ReadResult(null, {{LateFailure}})
+FACT A_result_assembled_after_the_deadline_is_refused
+  LET time = new FakeTimeProvider()
+  LET deadline = SnapshotChecks.Deadline(time, 1000)
+  LET result = await deadline.RunAsync(token => { time.Advance(TimeSpan.FromSeconds(2)); return Task.FromResult(new ReadResult({{SampleSnapshot}}, null)); }, CancellationToken.None)
+  EXPECT result == new ReadResult(null, {{LateFailure}})
+FACT A_result_within_the_deadline_is_returned
+  LET snapshot = {{SampleSnapshot}}
+  LET result = await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(token => Task.FromResult(new ReadResult(snapshot, null)), CancellationToken.None)
+  EXPECT ReferenceEquals(result.Snapshot, snapshot)
+FACT The_read_is_given_a_token_that_the_deadline_cancels
+  LET time = new FakeTimeProvider()
+  LET seen = CancellationToken.None
+  DO await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { seen = token; time.Advance(TimeSpan.FromSeconds(2)); return Task.FromResult(new ReadResult(null, null)); }, CancellationToken.None)
+  EXPECT seen.IsCancellationRequested == true
+FACT The_read_is_given_a_token_linked_to_the_callers
+  USING caller = new CancellationTokenSource()
+  LET seen = CancellationToken.None
+  EXPECT OperationCanceledException FROM await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(async token => { seen = token; await caller.CancelAsync(); return new ReadResult(null, null); }, caller.Token)
+  EXPECT seen.IsCancellationRequested == true
+FACT A_read_cancelled_by_the_caller_is_not_reported_late
+  USING caller = new CancellationTokenSource()
+  EXPECT OperationCanceledException FROM await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(async token => { await caller.CancelAsync(); token.ThrowIfCancellationRequested(); return new ReadResult(null, null); }, caller.Token)
+FACT A_read_stopped_by_the_deadline_is_reported_late
+  LET time = new FakeTimeProvider()
+  LET result = await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { time.Advance(TimeSpan.FromSeconds(2)); token.ThrowIfCancellationRequested(); return Task.FromResult(new ReadResult(null, null)); }, CancellationToken.None)
+  EXPECT result == new ReadResult(null, {{LateFailure}})
+FACT A_missing_read_is_refused
+  EXPECT ArgumentNullException FROM await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(null!, CancellationToken.None)
+FACT A_caller_cancellation_at_the_deadline_instant_is_still_cancellation
+  LET time = new FakeTimeProvider()
+  USING caller = new CancellationTokenSource()
+  EXPECT OperationCanceledException FROM await SnapshotChecks.Deadline(time, 1000).RunAsync(async token => { time.Advance(TimeSpan.FromSeconds(2)); await caller.CancelAsync(); token.ThrowIfCancellationRequested(); return new ReadResult(null, null); }, caller.Token)
+FACT A_result_at_the_exact_deadline_is_refused
+  LET time = new FakeTimeProvider()
+  LET snapshot = {{SampleSnapshot}}
+  LET early = await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { time.Advance(TimeSpan.FromMilliseconds(999)); return Task.FromResult(new ReadResult(snapshot, null)); }, CancellationToken.None)
+  EXPECT ReferenceEquals(early.Snapshot, snapshot)
+  LET exact = await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { time.Advance(TimeSpan.FromMilliseconds(1000)); return Task.FromResult(new ReadResult(snapshot, null)); }, CancellationToken.None)
+  EXPECT exact == new ReadResult(null, {{LateFailure}})
+THROWS ArgumentNullException new SnapshotDeadline(null!, Options.Create(new SnapshotOptions()))
+THROWS ArgumentNullException new SnapshotDeadline(TimeProvider.System, null!)
+FILE {{Folder}}/ISnapshotSource.cs
+NAMESPACE {{Ns}}
+INTERFACE public ISnapshotSource
+METHOD Task<ReadResult> GetAsync(CancellationToken cancellationToken)
+FILE {{Folder}}/SnapshotSource.cs
+NAMESPACE {{Ns}}
+CLASS public sealed SnapshotSource : ISnapshotSource
+INJECT ISnapshotReader reader
+INJECT ISnapshotCache cache
+INJECT IRefreshGate gate
+INJECT ISnapshotDeadline deadline
+METHOD public async Task<ReadResult> GetAsync(CancellationToken cancellationToken)
+  DO cancellationToken.ThrowIfCancellationRequested()
+  IF _cache.TryGet(out var cached) RETURN new ReadResult(cached, null)
+  RETURN await _deadline.RunAsync(token => _gate.ExclusiveAsync(RefreshAsync, token), cancellationToken)
+METHOD private async Task<ReadResult> RefreshAsync(CancellationToken cancellationToken)
+  IF _cache.TryGet(out var cached) RETURN new ReadResult(cached, null)
+  LET result = await _reader.ReadAsync(cancellationToken)
+  IF result.Snapshot is not null && !cancellationToken.IsCancellationRequested DO _cache.Store(result.Snapshot)
+  RETURN result
+FACT A_snapshot_that_arrives_after_the_deadline_is_not_stored
+  LET time = new FakeTimeProvider()
+  LET reader = new LateReader(time, new ReadResult({{SampleSnapshot}}, null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, time, 3600, gate)
+  EXPECT (await source.GetAsync(CancellationToken.None)) == new ReadResult(null, {{LateFailure}})
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT A_cached_snapshot_is_returned_without_reading
+  LET reader = new ScriptedReader(new ReadResult({{SampleSnapshot}}, null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  LET first = await source.GetAsync(CancellationToken.None)
+  LET second = await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 1
+  EXPECT ReferenceEquals(first.Snapshot, second.Snapshot)
+FACT A_cached_snapshot_is_served_while_another_refresh_holds_the_gate
+  LET reader = new ScriptedReader(new ReadResult({{SampleSnapshot}}, null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  LET held = new TaskCompletionSource<int>()
+  LET holder = gate.ExclusiveAsync(_ => held.Task, CancellationToken.None)
+  LET served = await source.GetAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT served.Snapshot is not null
+  DO held.SetResult(0)
+  DO await holder
+FACT A_failure_is_returned_and_not_stored
+  LET reader = new ScriptedReader(new ReadResult(null, {{SampleFailure}}))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  EXPECT (await source.GetAsync(CancellationToken.None)).Failure == {{SampleFailure}}
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT A_snapshot_is_read_again_once_the_cache_window_ends
+  LET time = new FakeTimeProvider()
+  LET reader = new ScriptedReader(new ReadResult({{SampleSnapshot}}, null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, time, 60, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  DO time.Advance(TimeSpan.FromSeconds(60))
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT Concurrent_cache_misses_share_one_read
+  LET reader = new ScriptedReader(new ReadResult({{SampleSnapshot}}, null), held: true)
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  LET first = source.GetAsync(CancellationToken.None)
+  LET second = source.GetAsync(CancellationToken.None)
+  DO reader.Release()
+  LET answers = await Task.WhenAll(first, second)
+  EXPECT reader.Calls == 1
+  EXPECT ReferenceEquals(answers[0].Snapshot, answers[1].Snapshot)
+FACT A_caller_waiting_behind_another_read_is_refused_at_the_deadline
+  LET time = new FakeTimeProvider()
+  LET reader = new ScriptedReader(new ReadResult({{SampleSnapshot}}, null), held: true)
+  USING gate = new RefreshGate()
+  LET source = new SnapshotSource(reader, SnapshotChecks.Cache(time, 60), gate, SnapshotChecks.Deadline(time, 1000))
+  LET first = source.GetAsync(CancellationToken.None)
+  LET second = source.GetAsync(CancellationToken.None)
+  EXPECT second.IsCompleted == false
+  DO time.Advance(TimeSpan.FromSeconds(2))
+  EXPECT await second == new ReadResult(null, {{LateFailure}})
+  EXPECT await first == new ReadResult(null, {{LateFailure}})
+FACT A_caller_cancelled_during_a_successful_read_gets_cancellation_and_nothing_is_cached
+  USING caller = new CancellationTokenSource()
+  LET reader = new CancellingReader(caller, new ReadResult({{SampleSnapshot}}, null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 60, gate)
+  EXPECT OperationCanceledException FROM await source.GetAsync(caller.Token)
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+FACT A_cancelled_caller_is_refused_even_when_a_snapshot_is_cached
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(new ScriptedReader(new ReadResult({{SampleSnapshot}}, null)), new FakeTimeProvider(), 60, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT OperationCanceledException FROM await source.GetAsync(new CancellationToken(true))
+FACT A_cache_window_of_zero_reads_on_every_call
+  LET reader = new ScriptedReader(new ReadResult({{SampleSnapshot}}, null))
+  USING gate = new RefreshGate()
+  LET source = SnapshotChecks.Source(reader, new FakeTimeProvider(), 0, gate)
+  DO await source.GetAsync(CancellationToken.None)
+  DO await source.GetAsync(CancellationToken.None)
+  EXPECT reader.Calls == 2
+THROWS ArgumentNullException new SnapshotSource(null!, SnapshotChecks.Cache(TimeProvider.System, 60), new RefreshGate(), SnapshotChecks.Deadline(TimeProvider.System, 1000))
+THROWS ArgumentNullException new SnapshotSource(new ScriptedReader(new ReadResult(null, null)), null!, new RefreshGate(), SnapshotChecks.Deadline(TimeProvider.System, 1000))
+THROWS ArgumentNullException new SnapshotSource(new ScriptedReader(new ReadResult(null, null)), SnapshotChecks.Cache(TimeProvider.System, 60), null!, SnapshotChecks.Deadline(TimeProvider.System, 1000))
+THROWS ArgumentNullException new SnapshotSource(new ScriptedReader(new ReadResult(null, null)), SnapshotChecks.Cache(TimeProvider.System, 60), new RefreshGate(), null!)
+FILE {{Folder}}/SnapshotServices.cs
+USING Microsoft.Extensions.DependencyInjection.Extensions
+NAMESPACE {{Ns}}
+CLASS public static SnapshotServices
+METHOD public static IServiceCollection AddSnapshotSource<TReader>(IServiceCollection services) where TReader : class, ISnapshotReader
+  DO services.AddOptions<SnapshotOptions>().BindConfiguration(SnapshotOptions.SectionName).ValidateDataAnnotations().ValidateOnStart()
+  DO services.TryAddSingleton(TimeProvider.System)
+  DO services.AddSingleton<ISnapshotCache, SnapshotCache>()
+  DO services.AddSingleton<IRefreshGate, RefreshGate>()
+  DO services.AddSingleton<ISnapshotDeadline, SnapshotDeadline>()
+  DO services.AddTransient<ISnapshotReader, TReader>()
+  DO services.AddTransient<ISnapshotSource, SnapshotSource>()
+  RETURN services
+FACT The_snapshot_source_is_registered_with_its_parts
+  LET services = SnapshotServices.AddSnapshotSource<ScriptedReader>(new ServiceCollection().AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton(new ReadResult(null, null)))
+  USING provider = services.BuildServiceProvider()
+  EXPECT provider.GetRequiredService<ISnapshotSource>() is SnapshotSource
+FACT Snapshot_options_out_of_range_stop_the_start
+  LET configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["{{Section}}:CacheSeconds"] = "-1" }).Build()
+  LET services = SnapshotServices.AddSnapshotSource<ScriptedReader>(new ServiceCollection().AddSingleton<IConfiguration>(configuration))
+  USING provider = services.BuildServiceProvider()
+  EXPECT OptionsValidationException FROM provider.GetRequiredService<IStartupValidator>().Validate()
