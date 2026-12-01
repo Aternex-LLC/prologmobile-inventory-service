@@ -1,0 +1,251 @@
+FILE src/Inventory.Api/Domain/InventoryCollector.cs
+NAMESPACE Inventory.Api
+CLASS public sealed InventoryCollector : IInventoryCollector
+INJECT IRecordPageSource source
+INJECT CollectorSettings settings
+METHOD public async Task<CollectResult> CollectAsync(CancellationToken cancellationToken)
+  LET result = await _source.GetPageAsync(1, _settings.PageSize, cancellationToken)
+  IF result is CollectFailed failed RETURN failed
+  LET first = RequireLoaded(result)
+  RETURN await CollectFromFirstAsync(first, cancellationToken)
+METHOD private async Task<CollectResult> CollectFromFirstAsync(RecordPage first, CancellationToken cancellationToken)
+  LET problem = PageRules.FirstPageProblem(first, _settings.PageSize)
+  IF problem is Problem failureProblem RETURN new CollectFailed(failureProblem, 1, 0, 0)
+  IF first.TotalPages > _settings.MaxPages RETURN new CollectFailed(Problem.TooManyPages, 1, 0, 0)
+  RETURN await CollectRestAsync(first, cancellationToken)
+METHOD private async Task<CollectResult> CollectRestAsync(RecordPage first, CancellationToken cancellationToken)
+  LET ledger = new RecordLedger(Math.Min(first.TotalRecords, 25000))
+  LET failure = ledger.Admit(first)
+  IF failure is not null RETURN failure
+  SET failure = await CollectRemainingAsync(first, ledger, cancellationToken)
+  IF failure is not null RETURN failure
+  RETURN ledger.FinishCrawl(first.TotalRecords, first.TotalPages)
+METHOD private async Task<CollectFailed?> CollectRemainingAsync(RecordPage first, RecordLedger ledger, CancellationToken cancellationToken)
+  LET pending = new Queue<(int Number, Task<PageResult> Task)>()
+  LET next = 2
+  LET limit = Math.Clamp(first.TotalRecords - first.Records.Count, 1, Math.Min(8, _settings.ConcurrencyLimit))
+  TRY
+    WHILE next <= first.TotalPages || pending.Count > 0
+      SET next = FillPending(pending, next, first.TotalPages, limit, cancellationToken)
+      LET entry = pending.Dequeue()
+      LET failure = await ReadPageAsync(entry.Number, first, ledger, entry.Task)
+      IF failure is not null RETURN failure
+    END
+    RETURN null
+  FINALLY
+    AWAIT DrainAsync(pending)
+  END
+METHOD private static async Task DrainAsync(Queue<(int Number, Task<PageResult> Task)> pending)
+  AWAIT ((Task)Task.WhenAll(pending.Select(entry => entry.Task))).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)
+METHOD private int FillPending(Queue<(int Number, Task<PageResult> Task)> pending, int next, int totalPages, int limit, CancellationToken cancellationToken)
+  WHILE next <= totalPages && pending.Count < limit
+    LET task = _source.GetPageAsync(next, _settings.PageSize, cancellationToken)
+    DO pending.Enqueue((next++, task))
+    IF task.IsCompleted BREAK
+  END
+  RETURN next
+METHOD private static async Task<CollectFailed?> ReadPageAsync(int number, RecordPage first, RecordLedger ledger, Task<PageResult> task)
+  LET result = await task
+  IF result is CollectFailed failed RETURN failed
+  LET page = RequireLoaded(result)
+  LET problem = PageRules.NextPageProblem(page, first, number)
+  IF problem is Problem failureProblem RETURN new CollectFailed(failureProblem, number, 0, 0)
+  RETURN ledger.Admit(page)
+METHOD private static RecordPage RequireLoaded(PageResult result)
+  IF result is not PageLoaded loaded THROW new InvalidOperationException("Unknown page result.")
+  RETURN loaded.Page
+FACT A_failed_crawl_waits_for_every_started_request
+  LET source = new DrainPageSource()
+  LET collecting = new InventoryCollector(source, new CollectorSettings(1, 3)).CollectAsync(CancellationToken.None)
+  DO source.FailSecond()
+  EXPECT await Task.WhenAny(collecting, Task.Delay(100)) != collecting
+  DO source.CompleteThird()
+  EXPECT (await collecting.WaitAsync(TimeSpan.FromSeconds(5))) == new CollectFailed(Problem.UpstreamUnreachable, 2, 0, 0)
+  EXPECT source.ThirdCompleted == true
+FACT Production_collector_exercises_ledger_for_duplicate_records
+  LET record = Sample.Valid(1)
+  LET source = new FakePageSource((page, size) => new PageLoaded(Sample.Page(1, 2, 1, 1, record, record)))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1 }
+FACT Collector_accepts_the_minimum_page_size_and_maximum_page_count
+  LET source = Sample.Upstream([])
+  LET result = await new InventoryCollector(source, new CollectorSettings(1, 1000000)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Count is 0
+  EXPECT source.Requested.ToArray() == new[] { (1, 1) }
+FACT Collector_crawls_all_pages_at_the_maximum_page_count
+  LET record = Sample.Valid(1)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(page, size, 1000000, 1, record) : Sample.Page(page, size, 1000000, 1)))
+  LET result = await new InventoryCollector(source, new CollectorSettings(1, 1000000)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1 }
+  EXPECT source.Requested.ToArray() == Enumerable.Range(1, 1000000).Select(page => (page, 1)).ToArray()
+FACT Collector_accepts_the_maximum_page_size_and_minimum_page_count
+  LET source = Sample.Upstream([])
+  LET result = await new InventoryCollector(source, new CollectorSettings(25, 1)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Count is 0
+  EXPECT source.Requested.ToArray() == new[] { (1, 25) }
+FACT Later_pages_overlap_and_are_merged_in_page_order
+  LET source = new OverlappingPageSource()
+  LET result = await new InventoryCollector(source, new CollectorSettings(1, 100)).CollectAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3 }
+  EXPECT source.Requested.ToArray() == new[] { 1, 2, 3 }
+FACT Every_page_is_requested_once_in_order_and_merged
+  LET source = Sample.Upstream(Sample.ValidRecords(5))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3, 4, 5 }
+  EXPECT source.Requested.ToArray() == new[] { (1, 2), (2, 2), (3, 2) }
+FACT An_empty_dataset_reads_only_page_one
+  LET source = Sample.Upstream([])
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Count is 0
+  EXPECT source.Requested.ToArray() == new[] { (1, 2) }
+FACT An_empty_dataset_reported_as_one_empty_page_reads_only_page_one
+  LET source = new FakePageSource((page, size) => new PageLoaded(Sample.Page(1, 2, 1, 0)))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Count is 0
+  EXPECT source.Requested.Count is 1
+FACT A_complete_crawl_at_the_page_cap_is_accepted
+  LET source = Sample.Upstream(Sample.ValidRecords(200))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == Enumerable.Range(1, 200).ToArray()
+  EXPECT source.Requested.ToArray() == Enumerable.Range(1, 100).Select(page => (page, 2)).ToArray()
+FACT Pending_request_clamp_boundaries_are_observed
+  FOREACH remaining in new[] { 0, 1, 7, 8, 9 }
+    LET source = new PendingBoundaryPageSource(remaining)
+    LET collecting = new InventoryCollector(source, new CollectorSettings(1, 20)).CollectAsync(CancellationToken.None)
+    EXPECT source.Requested.Count == 1 + Math.Clamp(remaining, 1, 8)
+    DO source.FailPending()
+    EXPECT Assert.IsType<CollectFailed>(await collecting.WaitAsync(TimeSpan.FromSeconds(5))).Problem == Problem.UpstreamUnreachable
+  END
+FACT Read_ahead_respects_the_upstream_concurrency_limit
+  LET source = new PendingBoundaryPageSource(9)
+  LET collecting = new InventoryCollector(source, new CollectorSettings(1, 20, 2)).CollectAsync(CancellationToken.None)
+  EXPECT source.Requested.Count == 3
+  DO source.FailPending()
+  EXPECT Assert.IsType<CollectFailed>(await collecting.WaitAsync(TimeSpan.FromSeconds(5))).Problem == Problem.UpstreamUnreachable
+FACT Ledger_capacity_clamp_accepts_totals_on_both_sides
+  FOREACH count in new[] { 24999, 25000, 25001 }
+    LET source = Sample.Upstream(Sample.ValidRecords(count))
+    LET result = await new InventoryCollector(source, new CollectorSettings(25, 1001)).CollectAsync(CancellationToken.None)
+    EXPECT Assert.IsType<Collected>(result).Items.Count == count
+    EXPECT source.Requested.Count == (count + 24) / 25
+  END
+FACT More_pages_than_the_cap_are_refused_after_page_one
+  LET source = new FakePageSource((page, size) => new PageLoaded(Sample.Page(1, 2, 101, 202, Sample.Valid(1), Sample.Valid(2))))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.TooManyPages, 1, 0, 0)
+  EXPECT source.Requested.Count is 1
+FACT A_failed_first_page_stops_with_its_problem_and_status
+  LET source = new FakePageSource((page, size) => new CollectFailed(Problem.UpstreamStatus, page, 0, 503))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.UpstreamStatus, 1, 0, 503)
+  EXPECT source.Requested.Count is 1
+FACT A_page_failure_preserves_the_transport_kind
+  LET source = new FakePageSource((page, size) => new CollectFailed(Problem.UpstreamUnreachable, page, 0, 0, "HttpRequestException"))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.UpstreamUnreachable, 1, 0, 0, "HttpRequestException")
+FACT An_inconsistent_first_page_fails_at_page_one
+  LET source = new FakePageSource((page, size) => new PageLoaded(Sample.Page(2, 2, 2, 3)))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.PageMismatch, 1, 0, 0)
+FACT The_staging_shape_with_a_repeat_at_the_start_of_even_pages_is_collected_in_full
+  LET records = Sample.ValidRecords(5)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 3, 5, records[0], records[1]) : page == 2 ? Sample.Page(2, 2, 3, 5, records[1], records[2], records[3]) : Sample.Page(3, 2, 3, 5, records[4])))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3, 4, 5 }
+FACT A_bad_record_on_page_one_stops_the_read_before_page_two
+  LET upstream = Sample.Upstream(Sample.ValidRecords(4))
+  LET source = new FakePageSource((page, size) => page == 1 ? new PageLoaded(Sample.Page(1, 2, 2, 4, Sample.Valid(1), Sample.Valid(2) with { Name = " " })) : upstream.Answer(page, size))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.InvalidRecord, 1, 2, 0)
+  EXPECT source.Requested.Count is 1
+FACT A_failed_later_page_stops_at_that_page
+  LET upstream = Sample.Upstream(Sample.ValidRecords(5))
+  LET source = new FakePageSource((page, size) => page == 2 ? new CollectFailed(Problem.UpstreamUnreachable, 2, 0, 0) : upstream.Answer(page, size))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.UpstreamUnreachable, 2, 0, 0)
+  EXPECT source.Requested.ToArray() == new[] { (1, 2), (2, 2) }
+FACT A_later_page_with_changed_totals_fails_at_its_number
+  LET upstream = Sample.Upstream(Sample.ValidRecords(5))
+  LET source = new FakePageSource((page, size) => page == 3 ? new PageLoaded(Sample.Page(3, 2, 3, 6, Sample.Valid(5))) : upstream.Answer(page, size))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.PageMismatch, 3, 0, 0)
+FACT A_short_or_empty_middle_page_is_allowed_when_the_distinct_total_is_reached
+  LET records = Sample.ValidRecords(4)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 3, 4, records[0], records[1]) : page == 2 ? Sample.Page(2, 2, 3, 4) : Sample.Page(3, 2, 3, 4, records[2], records[3])))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Count == 4
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3, 4 }
+FACT A_conflicting_copy_across_pages_is_reported_by_the_merge
+  LET records = Sample.ValidRecords(4)
+  LET source = new FakePageSource((page, size) => page == 2 ? new PageLoaded(Sample.Page(2, 2, 2, 4, records[1] with { Price = 9m }, records[2])) : Sample.Upstream(records).Answer(page, size))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.ConflictingRecord, 2, 2, 0)
+FACT A_record_repeated_exactly_on_the_next_page_counts_once
+  LET records = Sample.ValidRecords(4)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 3, 4, records[0], records[1]) : page == 2 ? Sample.Page(2, 2, 3, 4, records[1], records[2]) : Sample.Page(3, 2, 3, 4, records[3])))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3, 4 }
+FACT The_callers_token_reaches_every_page_request
+  LET source = Sample.Upstream(Sample.ValidRecords(3))
+  USING cancellation = new CancellationTokenSource()
+  DO await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(cancellation.Token)
+  EXPECT source.Tokens.Count == 2
+  EXPECT source.Tokens.All(token => token == cancellation.Token)
+FACT Cancellation_passes_through_the_collector
+  LET source = new FakePageSource((page, size) => throw new OperationCanceledException())
+  EXPECT OperationCanceledException FROM await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+FACT A_later_page_with_the_wrong_number_fails_at_its_number
+  LET upstream = Sample.Upstream(Sample.ValidRecords(5))
+  LET source = new FakePageSource((page, size) => page == 2 ? new PageLoaded(Sample.Page(3, 2, 3, 5, Sample.Valid(3))) : upstream.Answer(page, size))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.PageMismatch, 2, 0, 0)
+FACT A_later_page_bringing_too_many_new_records_is_refused_at_its_number
+  LET upstream = Sample.Upstream(Sample.ValidRecords(5))
+  LET source = new FakePageSource((page, size) => page == 2 ? new PageLoaded(Sample.Page(2, 2, 3, 5, Sample.Valid(3), Sample.Valid(4), Sample.Valid(5))) : upstream.Answer(page, size))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.PageMismatch, 2, 0, 0)
+FACT A_repeat_that_makes_the_distinct_total_unreachable_stops_at_that_page
+  LET records = Sample.ValidRecords(4)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 3, 5, records[0], records[1]) : page == 2 ? Sample.Page(2, 2, 3, 5, records[0], records[1]) : Sample.Page(3, 2, 3, 5, records[3])))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.CountMismatch, 2, 0, 0)
+  EXPECT source.Requested.ToArray() == new[] { (1, 2), (2, 2) }
+FACT A_short_distinct_total_after_every_page_fails_at_the_last_page
+  LET records = Sample.ValidRecords(4)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 3, 5, records[0], records[1]) : page == 2 ? Sample.Page(2, 2, 3, 5, records[2], records[3]) : Sample.Page(3, 2, 3, 5, records[3])))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.CountMismatch, 3, 0, 0)
+  EXPECT source.Requested.ToArray() == new[] { (1, 2), (2, 2), (3, 2) }
+FACT Reaching_the_distinct_total_early_still_checks_remaining_pages
+  LET records = Sample.ValidRecords(3)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 3, 3, records[0], records[1]) : page == 2 ? Sample.Page(2, 2, 3, 3, records[2]) : Sample.Page(3, 2, 3, 3, records[2])))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Count == 3
+  EXPECT source.Requested.ToArray() == new[] { (1, 2), (2, 2), (3, 2) }
+FACT Exceeding_the_distinct_total_stops_at_that_page
+  LET records = Sample.ValidRecords(4)
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 3, 3, records[0], records[1]) : Sample.Page(2, 2, 3, 3, records[2], records[3])))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.CountMismatch, 2, 0, 0)
+  EXPECT source.Requested.ToArray() == new[] { (1, 2), (2, 2) }
+FACT Valid_first_and_later_page_results_are_accepted
+  LET source = new FakePageSource((page, size) => new PageLoaded(page == 1 ? Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2)) : Sample.Page(2, 2, 2, 3, Sample.Valid(3))))
+  LET result = await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT Assert.IsType<Collected>(result).Items.Select(item => item.Id).ToArray() == new[] { 1, 2, 3 }
+  EXPECT source.Requested.ToArray() == new[] { (1, 2), (2, 2) }
+FACT An_unknown_first_page_result_is_rejected_explicitly
+  LET source = new FakePageSource((page, size) => new UnknownPageResult())
+  EXPECT InvalidOperationException FROM await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+FACT An_unknown_later_page_result_is_rejected_explicitly
+  LET upstream = Sample.Upstream(Sample.ValidRecords(3))
+  LET source = new FakePageSource((page, size) => page == 2 ? new UnknownPageResult() : upstream.Answer(page, size))
+  EXPECT InvalidOperationException FROM await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+FACT A_missing_first_page_result_is_rejected_explicitly
+  LET source = new FakePageSource((page, size) => null!)
+  EXPECT InvalidOperationException FROM await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+FACT A_missing_later_page_result_is_rejected_explicitly
+  LET upstream = Sample.Upstream(Sample.ValidRecords(3))
+  LET source = new FakePageSource((page, size) => page == 2 ? null! : upstream.Answer(page, size))
+  EXPECT InvalidOperationException FROM await new InventoryCollector(source, new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+THROWS ArgumentNullException new InventoryCollector(null!, new CollectorSettings(2, 100))
+THROWS ArgumentNullException new InventoryCollector(Sample.Upstream([]), null!)

@@ -1,0 +1,14 @@
+FILE tests/Inventory.Tests/FakePageSource.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed FakePageSource : IRecordPageSource
+FIELD private readonly Func<int, int, PageResult> _answer
+CTOR public (Func<int, int, PageResult> answer)
+  SET _answer = answer
+PROP public List<(int Page, int Size)> Requested { get; } = []
+PROP public List<CancellationToken> Tokens { get; } = []
+METHOD public PageResult Answer(int page, int size)
+  RETURN _answer(page, size)
+METHOD public Task<PageResult> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken)
+  DO Requested.Add((page, pageSize))
+  DO Tokens.Add(cancellationToken)
+  RETURN Task.FromResult(_answer(page, pageSize))

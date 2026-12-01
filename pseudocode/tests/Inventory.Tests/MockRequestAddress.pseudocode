@@ -1,0 +1,22 @@
+FILE tests/Inventory.Tests/MockRequestAddress.cs
+NAMESPACE Inventory.Tests
+CLASS public static MockRequestAddress
+METHOD public static Uri Build(string baseAddress, string query)
+  GUARD query NOT NULL
+  IF !System.Text.RegularExpressions.Regex.IsMatch(query, @"\A(?:\?[^#]*)?\z") THROW new ArgumentException("Query must be empty or start with ? and contain no fragment.", nameof(query))
+  RETURN new UriBuilder(baseAddress) { Path = Inventory.Mock.MockEndpoint.Route, Query = query }.Uri
+FACT Request_address_preserves_the_route_and_query
+  LET empty = MockRequestAddress.Build("http://127.0.0.1:1234", "")
+  LET bare = MockRequestAddress.Build("http://127.0.0.1:1234", "?")
+  LET query = MockRequestAddress.Build("http://127.0.0.1:1234", "?page=2&pageSize=5")
+  EXPECT empty.AbsolutePath == Inventory.Mock.MockEndpoint.Route
+  EXPECT empty.Query == ""
+  EXPECT bare.AbsolutePath == Inventory.Mock.MockEndpoint.Route
+  EXPECT bare.Query is "" or "?"
+  EXPECT query.AbsolutePath == Inventory.Mock.MockEndpoint.Route
+  EXPECT query.Query == "?page=2&pageSize=5"
+THROWS ArgumentNullException MockRequestAddress.Build("http://127.0.0.1:1234", null!)
+THROWS ArgumentException MockRequestAddress.Build("http://127.0.0.1:1234", "page=2")
+THROWS ArgumentException MockRequestAddress.Build("http://127.0.0.1:1234", "//other.example/path")
+THROWS ArgumentException MockRequestAddress.Build("http://127.0.0.1:1234", "#fragment")
+THROWS ArgumentException MockRequestAddress.Build("http://127.0.0.1:1234", "?page=2#fragment")

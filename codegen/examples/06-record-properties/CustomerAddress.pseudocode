@@ -1,0 +1,8 @@
+FILE Examples/Records/CustomerAddress.cs
+USING System.Diagnostics
+NAMESPACE Examples.Records
+ATTR DebuggerDisplay("{City}, {Country}")
+RECORD public sealed CustomerAddress
+PROP public required string Street { get; init; }
+PROP public required string City { get; init; }
+PROP public string Country { get; init; } = "US"

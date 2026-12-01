@@ -1,0 +1,57 @@
+{
+ "projects": {
+  "service": "src/Inventory.Api/Inventory.Api.csproj",
+  "tests": "tests/Inventory.Tests/Inventory.Tests.csproj"
+ },
+ "components": [
+  {
+   "use": "upstream-client",
+   "with": {
+    "TestsFolder": "tests/Inventory.Tests",
+    "TestsNs": "Inventory.Tests",
+    "Ns": "Inventory.Api",
+    "Folder": "src/Inventory.Api/Upstream",
+    "Section": "Upstream",
+    "Client": "IRecordPageSource",
+    "Implementation": "RecordsClient"
+   }
+  },
+  {
+   "use": "snapshot-source",
+   "with": {
+    "TestsFolder": "tests/Inventory.Tests",
+    "TestsNs": "Inventory.Tests",
+    "Ns": "Inventory.Api",
+    "Folder": "src/Inventory.Api/Snapshots",
+    "Section": "Snapshot",
+    "Snapshot": "InventoryResponse",
+    "Failure": "CollectFailed",
+    "LateFailure": "new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0)",
+    "SampleSnapshot": "new InventoryResponse([], [])",
+    "SampleFailure": "new CollectFailed(Problem.BadBody, 1, 0, 200)"
+   }
+  },
+  {
+   "use": "money",
+   "with": {
+    "TestsFolder": "tests/Inventory.Tests",
+    "TestsNs": "Inventory.Tests",
+    "Ns": "Inventory.Api",
+    "Folder": "src/Inventory.Api/Money",
+    "CommonNs": "Inventory.Api.Common"
+   }
+  },
+  {
+   "use": "host-policies",
+   "with": {
+    "TestsFolder": "tests/Inventory.Tests",
+    "TestsNs": "Inventory.Tests",
+    "Ns": "Inventory.Api",
+    "Folder": "src/Inventory.Api/Hosting",
+    "Section": "Host",
+    "RatePolicy": "inventory",
+    "RateLimitedCode": "RateLimited"
+   }
+  }
+ ]
+}

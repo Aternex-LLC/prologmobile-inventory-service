@@ -1,0 +1,37 @@
+FILE tests/Inventory.Tests/HostChecks.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Tests
+CLASS public static HostChecks
+METHOD public static HttpContext Context(string address)
+  LET context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddSingleton(Microsoft.Extensions.Options.Options.Create(new RateOptions { RequestsPerMinute = 1 })).BuildServiceProvider() }
+  SET context.Connection.RemoteIpAddress = IPAddress.Parse(address)
+  RETURN context
+METHOD public static bool IsValid(RateOptions options)
+  RETURN Validator.TryValidateObject(options, new ValidationContext(options), null, true)
+METHOD public static WebApplication Create(params string[] settings)
+  LET builder = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0", .. settings])
+  DO HostServices.AddHostPolicies(builder)
+  LET app = builder.Build()
+  DO app.UseRateLimiter()
+  DO app.MapGet("/health", () => TypedResults.Text("Healthy"))
+  DO app.MapGet("/limited", () => TypedResults.Text("Healthy")).RequireRateLimiting(HostPolicies.RatePolicy)
+  RETURN app
+METHOD public static async Task<HttpResponseMessage> GetAsync(WebApplication app, string path)
+  USING client = new HttpClient { BaseAddress = new Uri(app.Urls.First()), Timeout = TimeSpan.FromSeconds(10) }
+  RETURN await client.GetAsync(new Uri(path, UriKind.Relative))
+FACT Top_level_program_host_contracts_are_tested_by_the_component
+  AWAIT USING app = HostChecks.Create("--Host:RequestsPerMinute=1")
+  DO await app.StartAsync()
+  USING first = await HostChecks.GetAsync(app, "/limited")
+  USING refused = await HostChecks.GetAsync(app, "/limited")
+  USING health = await HostChecks.GetAsync(app, "/health")
+  EXPECT first.StatusCode == HttpStatusCode.OK
+  EXPECT first.Headers.Server.SingleOrDefault() is null
+  EXPECT refused.StatusCode == HttpStatusCode.TooManyRequests
+  EXPECT refused.Content.Headers.ContentType!.MediaType == "application/problem+json"
+  EXPECT await refused.Content.ReadAsStringAsync() == "{\"title\":\"Too many requests\",\"status\":429,\"problem\":\"RateLimited\"}"
+  EXPECT refused.Headers.RetryAfter!.Delta!.Value > TimeSpan.Zero
+  EXPECT health.StatusCode == HttpStatusCode.OK
+FACT Invalid_rate_options_are_rejected_at_startup
+  AWAIT USING app = HostChecks.Create("--Host:RequestsPerMinute=0")
+  EXPECT OptionsValidationException FROM await app.StartAsync()

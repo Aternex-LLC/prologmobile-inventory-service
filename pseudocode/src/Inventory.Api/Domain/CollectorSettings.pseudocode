@@ -1,0 +1,24 @@
+FILE src/Inventory.Api/Domain/CollectorSettings.cs
+NAMESPACE Inventory.Api
+RECORD public sealed CollectorSettings
+CTOR public (int PageSize, int MaxPages, int ConcurrencyLimit = 1000)
+  GUARD ConcurrencyLimit IN 1..10000
+  GUARD PageSize IN PageRules.MinPageSize..PageRules.MaxPageSize
+  GUARD MaxPages IN 1..1000000
+  SET this.PageSize = PageSize
+  SET this.MaxPages = MaxPages
+  SET this.ConcurrencyLimit = ConcurrencyLimit
+PROP public int ConcurrencyLimit { get; }
+PROP public int PageSize { get; }
+PROP public int MaxPages { get; }
+THROWS ArgumentOutOfRangeException new CollectorSettings(PageRules.MinPageSize - 1, 1)
+EXAMPLE new CollectorSettings(PageRules.MinPageSize, 1).PageSize == PageRules.MinPageSize
+EXAMPLE new CollectorSettings(PageRules.MaxPageSize, 1).PageSize == PageRules.MaxPageSize
+THROWS ArgumentOutOfRangeException new CollectorSettings(PageRules.MaxPageSize + 1, 1)
+THROWS ArgumentOutOfRangeException new CollectorSettings(PageRules.MinPageSize, 0)
+EXAMPLE new CollectorSettings(PageRules.MinPageSize, 1).MaxPages == 1
+EXAMPLE new CollectorSettings(PageRules.MinPageSize, 1000000).MaxPages == 1000000
+THROWS ArgumentOutOfRangeException new CollectorSettings(PageRules.MinPageSize, 1000001)
+LIMITS ConcurrencyLimit new CollectorSettings(1, 1, _)
+LIMITS PageSize new CollectorSettings(_, 1)
+LIMITS MaxPages new CollectorSettings(1, _)

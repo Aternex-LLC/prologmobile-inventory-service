@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Domain/IInventoryAggregator.cs
+NAMESPACE Inventory.Api
+INTERFACE public IInventoryAggregator
+METHOD AggregateResult Summarize(IReadOnlyList<InventoryItem> items)

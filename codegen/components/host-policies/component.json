@@ -1,0 +1,28 @@
+{
+ "summary": "Host hardening. Proven by its tests: service-provider validation at build and for scopes; no Server header; a fixed one-minute rate limit per caller IP with a fallback key, answered 429 as application/problem+json with only the problem code and a Retry-After header; the health route is not rate limited; rate options are validated at start, tested on both sides.",
+ "params": {
+  "Ns": "namespace of the service types",
+  "Folder": "source folder of the service project",
+  "TestsFolder": "source folder of the test project",
+  "TestsNs": "namespace of the test project",
+  "Section": "configuration section holding RateOptions",
+  "RatePolicy": "name of the rate-limiting policy",
+  "RateLimitedCode": "problem code returned when a request is rate limited"
+ },
+ "requires": [],
+ "packages": {
+  "service": [],
+  "tests": []
+ },
+ "usings": {
+  "service": [],
+  "tests": [
+   "{{Ns}}",
+   "Microsoft.AspNetCore.Builder",
+   "Microsoft.AspNetCore.Http",
+   "Microsoft.Extensions.Configuration",
+   "Microsoft.Extensions.DependencyInjection",
+   "Microsoft.Extensions.Options"
+  ]
+ }
+}

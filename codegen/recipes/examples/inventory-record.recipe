@@ -1,0 +1,16 @@
+RECIPE validated-record
+NAMESPACE Sample.Core
+FOLDER Sample.Core
+TESTS Sample.Tests
+TESTFOLDER Sample.Tests
+ITEM InventoryItem
+SOURCE SourceRecord
+CHECK RecordCheck
+VALIDATOR RecordValidator
+KEY Id
+FIELD Id int REQUIRED MIN 1
+FIELD Name string REQUIRED TRIM NOTBLANK
+FIELD Category string REQUIRED TRIM NOTBLANK
+FIELD Price decimal REQUIRED MIN 0 MAX 1000000000
+FIELD Quantity int REQUIRED MIN 0 MAX 1000000000
+FIELD LastUpdated DateTimeOffset REQUIRED UTC

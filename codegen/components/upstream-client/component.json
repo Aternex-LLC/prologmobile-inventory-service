@@ -1,0 +1,33 @@
+{
+ "summary": "Typed upstream HTTP client. Proven by its tests: the base URL must be https (plain http only to loopback), end in / and carry no user, query or fragment; the API key is required, non-blank, printable ASCII, and sent once on every request in the configured header (non-default header tested); every response body, sized or unsized and of any status, is bounded by MaxResponseBytes (exact limit and one byte over tested); 408, 429 and 5xx are retried with attempt and total timeouts, a circuit breaker and a concurrency limit; Retry-After beyond the remaining total budget or maximum delay returns the upstream response immediately; the resilience pipeline uses the DI TimeProvider (system clock by default); every option is validated at start with range and timeout-coherence rules, tested on both sides of each limit.",
+ "params": {
+  "Ns": "namespace of the service types",
+  "Folder": "source folder of the service project",
+  "TestsFolder": "source folder of the test project",
+  "TestsNs": "namespace of the test project",
+  "Section": "configuration section holding UpstreamOptions",
+  "Client": "sample typed client interface exposing an HttpClient Client property",
+  "Implementation": "sample implementation of the typed client interface"
+ },
+ "requires": [
+  "{{Client}}",
+  "{{Implementation}}"
+ ],
+ "packages": {
+  "service": [
+   "Microsoft.Extensions.Http.Resilience"
+  ],
+  "tests": ["Microsoft.Extensions.TimeProvider.Testing"]
+ },
+ "usings": {
+  "service": [],
+  "tests": [
+   "{{Ns}}",
+   "System.Net",
+   "Microsoft.Extensions.DependencyInjection",
+   "Microsoft.AspNetCore.Builder",
+   "Microsoft.Extensions.Time.Testing",
+   "Polly.Timeout"
+  ]
+ }
+}

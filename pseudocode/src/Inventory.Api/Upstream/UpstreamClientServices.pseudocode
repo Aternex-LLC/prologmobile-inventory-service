@@ -1,0 +1,69 @@
+FILE src/Inventory.Api/Upstream/UpstreamClientServices.cs
+USING Microsoft.Extensions.Http.Resilience
+USING Microsoft.Extensions.DependencyInjection.Extensions
+USING Polly
+USING Microsoft.Extensions.Options
+NAMESPACE Inventory.Api
+CLASS public static UpstreamClientServices
+METHOD public static IHttpClientBuilder AddUpstreamClient<TClient, TImplementation>(IServiceCollection services)
+where TClient : class
+where TImplementation : class, TClient
+  DO services.AddOptions<UpstreamOptions>().BindConfiguration(UpstreamOptions.SectionName).ValidateDataAnnotations().Validate(UpstreamOptionsRules.IsUsableBaseUrl, "Upstream:BaseUrl must be an https URI ending in / (plain http only for this machine), with no user, query or fragment").Validate(UpstreamOptionsRules.IsUsableHeader, "Upstream:ApiKeyHeader must be a request header name and Upstream:ApiKey a single line").Validate(UpstreamOptionsRules.HasCoherentTimeouts, "Upstream:AttemptTimeoutMs must be below Upstream:TotalTimeoutMs").ValidateOnStart()
+  DO services.TryAddSingleton<TimeProvider>(TimeProvider.System)
+  LET client = services.AddHttpClient<TClient, TImplementation>(Configure)
+  DO client.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+  DO services.AddTransient<BudgetStartHandler>()
+  DO client.AddHttpMessageHandler<BudgetStartHandler>()
+  DO client.AddStandardResilienceHandler().Configure(Resilience)
+  DO services.AddTransient<BufferingHandler>()
+  DO client.AddHttpMessageHandler<BufferingHandler>()
+  RETURN client
+METHOD public static void Configure(IServiceProvider services, HttpClient client)
+  GUARD client NOT NULL
+  LET options = services.GetRequiredService<IOptions<UpstreamOptions>>().Value
+  SET client.BaseAddress = options.BaseUrl
+  DO client.DefaultRequestHeaders.Add(options.ApiKeyHeader, options.ApiKey)
+  SET client.Timeout = Timeout.InfiniteTimeSpan
+METHOD public static void Resilience(HttpStandardResilienceOptions resilience, IServiceProvider services)
+  GUARD resilience NOT NULL
+  LET options = services.GetRequiredService<IOptions<UpstreamOptions>>().Value
+  SET resilience.AttemptTimeout.Timeout = TimeSpan.FromMilliseconds(options.AttemptTimeoutMs)
+  SET resilience.TotalRequestTimeout.Timeout = TimeSpan.FromMilliseconds(options.TotalTimeoutMs)
+  SET resilience.Retry.MaxRetryAttempts = options.MaxRetryAttempts
+  SET resilience.Retry.Delay = TimeSpan.FromMilliseconds(options.RetryDelayMs)
+  SET resilience.Retry.MaxDelay = TimeSpan.FromMilliseconds(options.TotalTimeoutMs)
+  LET timeProvider = services.GetService<TimeProvider>() ?? TimeProvider.System
+  DO ConfigureRetryBudget(resilience, options, timeProvider)
+  SET resilience.Retry.DelayGenerator = args => new ValueTask<TimeSpan?>(RetryAfterDelay(args.Outcome.Result, timeProvider))
+  SET resilience.CircuitBreaker.SamplingDuration = TimeSpan.FromMilliseconds(Math.Max(30000, 2 * options.AttemptTimeoutMs))
+  SET resilience.CircuitBreaker.MinimumThroughput = options.CircuitMinimumThroughput
+  SET resilience.RateLimiter.DefaultRateLimiterOptions.PermitLimit = options.ConcurrencyLimit
+METHOD private static void ConfigureRetryBudget(HttpStandardResilienceOptions resilience, UpstreamOptions options, TimeProvider timeProvider)
+  LET shouldHandle = resilience.Retry.ShouldHandle
+  SET resilience.Retry.ShouldHandle = async args =>
+    LET delay = RetryAfterDelay(args.Outcome.Result, timeProvider)
+    LET request = args.Outcome.Result?.RequestMessage
+    IF ExceedsBudget(delay, request, resilience.Retry.MaxDelay, options, timeProvider)
+      RETURN false
+    END
+    RETURN await shouldHandle(args)
+  END
+METHOD public static bool ExceedsBudget(TimeSpan? delay, HttpRequestMessage? request, TimeSpan? maxDelay, UpstreamOptions options, TimeProvider timeProvider)
+  IF delay is not TimeSpan wait
+    RETURN false
+  END
+  IF maxDelay is TimeSpan max && wait > max
+    RETURN true
+  END
+  RETURN ExceedsRemaining(wait, request, options, timeProvider)
+METHOD private static bool ExceedsRemaining(TimeSpan wait, HttpRequestMessage? request, UpstreamOptions options, TimeProvider timeProvider)
+  RETURN request is not null && request.Options.TryGetValue(BudgetStartHandler.StartKey, out long start) && wait > TimeSpan.FromMilliseconds(options.TotalTimeoutMs) - timeProvider.GetElapsedTime(start)
+METHOD private static TimeSpan? RetryAfterDelay(HttpResponseMessage? response, TimeProvider timeProvider)
+  LET retryAfter = response?.Headers.RetryAfter
+  IF retryAfter is { Date: { } date }
+    LET delay = date - timeProvider.GetUtcNow()
+    RETURN TimeSpan.FromTicks(Math.Max(0, delay.Ticks))
+  END
+  RETURN retryAfter?.Delta
+THROWS ArgumentNullException UpstreamClientServices.Configure(new ServiceCollection().BuildServiceProvider(), null!)
+THROWS ArgumentNullException UpstreamClientServices.Resilience(null!, new ServiceCollection().BuildServiceProvider())

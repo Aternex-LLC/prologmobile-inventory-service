@@ -1,0 +1,4 @@
+FILE src/Inventory.Api/Domain/IInventoryCollector.cs
+NAMESPACE Inventory.Api
+INTERFACE public IInventoryCollector
+METHOD Task<CollectResult> CollectAsync(CancellationToken cancellationToken)

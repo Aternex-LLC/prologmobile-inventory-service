@@ -1,0 +1,9 @@
+FILE Examples/Shapes/Circle.cs
+NAMESPACE Examples.Shapes
+CLASS public sealed Circle : Shape
+FIELD private readonly decimal _radius
+CTOR public (decimal radius)
+  DO ArgumentOutOfRangeException.ThrowIfNegative(radius)
+  SET _radius = radius
+METHOD public override decimal Area()
+  RETURN 3.14159m * _radius * _radius

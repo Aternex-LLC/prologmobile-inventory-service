@@ -1,0 +1,22 @@
+FILE src/Inventory.Api/Upstream/RecordPageWire.cs
+NAMESPACE Inventory.Api
+RECORD public sealed RecordPageWire(int Page, int PageSize, int TotalPages, int TotalRecords, IReadOnlyList<SourceRecord?>? Records)
+METHOD public PageResult ToResult()
+  IF Records is null RETURN new CollectFailed(Problem.BadBody, Page, 0, 0)
+  IF Records.Any(record => record is null) RETURN new CollectFailed(Problem.InvalidRecord, Page, 0, 0)
+  RETURN new PageLoaded(new RecordPage(Page, PageSize, TotalPages, TotalRecords, Records.Select(record => record!).ToArray()))
+FACT A_null_record_list_is_a_bad_body
+  LET result = new RecordPageWire(1, 2, 1, 0, null).ToResult()
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 0)
+FACT A_null_record_after_a_valid_record_is_invalid
+  LET result = new RecordPageWire(2, 2, 2, 2, new SourceRecord?[] { Sample.Valid(1), null }).ToResult()
+  EXPECT result == new CollectFailed(Problem.InvalidRecord, 2, 0, 0)
+FACT A_null_record_is_invalid
+  LET result = new RecordPageWire(2, 2, 2, 1, new SourceRecord?[] { null }).ToResult()
+  EXPECT result == new CollectFailed(Problem.InvalidRecord, 2, 0, 0)
+FACT Valid_records_become_an_immutable_domain_page
+  LET records = new SourceRecord?[] { Sample.Valid(1) }
+  LET page = ((PageLoaded)new RecordPageWire(1, 2, 1, 1, records).ToResult()).Page
+  SET records[0] = Sample.Valid(2)
+  EXPECT page.Records.Single().Id == 1
+  EXPECT NotSupportedException FROM ((IList<SourceRecord>)page.Records).Clear()

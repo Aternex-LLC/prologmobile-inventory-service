@@ -1,0 +1,36 @@
+FILE src/Inventory.Api/Program.cs
+USING System.Diagnostics.CodeAnalysis
+USING System.Threading.RateLimiting
+USING Microsoft.AspNetCore.RateLimiting
+USING Microsoft.Extensions.Http.Resilience
+USING Microsoft.Extensions.Options
+NAMESPACE Inventory.Api
+CLASS public static Program
+CONST public string HealthRoute = "/health"
+ATTR ExcludeFromCodeCoverage(Justification = "Process entry point; CreateApp is tested with real servers")
+METHOD public static async Task Main(string[] args)
+  AWAIT USING app = CreateApp(args)
+  AWAIT app.RunAsync()
+METHOD public static WebApplication CreateApp(string[] args)
+  GUARD args NOT NULL
+  LET builder = WebApplication.CreateBuilder(args)
+  DO HostServices.AddHostPolicies(builder)
+  DO builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning)
+  DO InventoryServices.AddInventory(builder.Services)
+  DO builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = CustomizeProblemDetails)
+  DO builder.Services.AddHealthChecks()
+  LET app = builder.Build()
+  DO app.UseExceptionHandler()
+  DO app.UseRateLimiter()
+  DO app.MapGet(InventoryEndpoint.Route, HandleAsync).RequireRateLimiting(HostPolicies.RatePolicy)
+  DO app.MapHealthChecks(HealthRoute)
+  RETURN app
+METHOD internal static void CustomizeProblemDetails(Microsoft.AspNetCore.Http.ProblemDetailsContext context)
+  GUARD context NOT NULL
+  IF context.HttpContext.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>() is not null DO context.ProblemDetails.Extensions["problem"] = nameof(Problem.UnexpectedError)
+METHOD public static Task<IResult> HandleAsync(InventoryEndpoint endpoint, CancellationToken cancellationToken)
+  GUARD endpoint NOT NULL
+  RETURN endpoint.HandleAsync(cancellationToken)
+THROWS ArgumentNullException Inventory.Api.Program.CreateApp(null!)
+THROWS ArgumentNullException Inventory.Api.Program.CustomizeProblemDetails(null!)
+LIMITS endpoint await Inventory.Api.Program.HandleAsync(_, CancellationToken.None)

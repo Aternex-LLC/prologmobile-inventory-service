@@ -1,0 +1,19 @@
+FILE Examples/Structs/Temperature.cs
+NAMESPACE Examples.Structs
+STRUCT public readonly Temperature
+CONST public decimal AbsoluteZero = -273.15m
+CTOR public (decimal celsius)
+  GUARD celsius AT LEAST AbsoluteZero
+  SET Celsius = celsius
+PROP public decimal Celsius { get; }
+PROP public decimal Fahrenheit => (Celsius * 9m / 5m) + 32m
+METHOD public static Temperature operator +(Temperature left, decimal degrees)
+  RETURN new(left.Celsius + degrees)
+METHOD public static bool operator >(Temperature left, Temperature right)
+  RETURN left.Celsius > right.Celsius
+METHOD public static bool operator <(Temperature left, Temperature right)
+  RETURN left.Celsius < right.Celsius
+METHOD public static explicit operator decimal(Temperature temperature)
+  RETURN temperature.Celsius
+METHOD public static implicit operator Temperature(decimal celsius)
+  RETURN new(celsius)

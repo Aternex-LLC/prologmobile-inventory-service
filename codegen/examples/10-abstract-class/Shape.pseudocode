@@ -1,0 +1,6 @@
+FILE Examples/Shapes/Shape.cs
+NAMESPACE Examples.Shapes
+CLASS public abstract Shape
+METHOD public abstract decimal Area()
+METHOD public string Describe()
+  RETURN $"{GetType().Name} with area {Area():0.00}"

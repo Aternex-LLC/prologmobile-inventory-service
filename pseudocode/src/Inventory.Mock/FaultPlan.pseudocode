@@ -1,0 +1,114 @@
+FILE src/Inventory.Mock/FaultPlan.cs
+USING System.Collections.Concurrent
+USING System.Collections.Frozen
+USING System.Linq
+NAMESPACE Inventory.Mock
+CLASS public sealed FaultPlan : IFaultPlan
+FIELD private readonly ConcurrentDictionary<int, byte> _failed = new()
+OPTIONS MockOptions options
+FIELD private readonly FrozenSet<int> _alwaysPages
+FIELD private readonly FrozenSet<int> _oncePages
+CTOR public ()
+  SET _alwaysPages = ParsePages(_options.FailPages)
+  SET _oncePages = ParsePages(_options.FailOncePages)
+METHOD internal static FrozenSet<int> ParsePages(string pages)
+  RETURN MockOptions.SplitFaultPages(pages, StringSplitOptions.RemoveEmptyEntries).Select(MockOptions.ParseFaultPage).ToFrozenSet()
+FACT Null_fault_plan_pages_are_rejected
+  EXPECT ArgumentNullException FROM FaultPlan.ParsePages(null!)
+METHOD public bool ShouldFail(int page)
+  LET alwaysFails = _alwaysPages.Contains(page)
+  LET onceFails = _oncePages.Contains(page) && _failed.TryAdd(page, default)
+  RETURN alwaysFails || onceFails
+FACT A_configured_once_page_fails_then_succeeds
+  LET plan = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailOncePages = "4" }))
+  EXPECT plan.ShouldFail(4) == true
+  EXPECT plan.ShouldFail(4) == false
+FACT A_page_listed_to_fail_once_fails_only_the_first_time
+  LET plan = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailOncePages = "1, 3" }))
+  EXPECT plan.ShouldFail(3) == true
+  EXPECT plan.ShouldFail(3) == false
+  EXPECT plan.ShouldFail(2) == false
+FACT A_page_listed_to_fail_always_and_once_fails_every_time
+  LET plan = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailPages = "2", FailOncePages = "2" }))
+  EXPECT plan.ShouldFail(2) == true
+  EXPECT plan.ShouldFail(2) == true
+  EXPECT plan.ShouldFail(1) == false
+FACT Fault_page_boundaries_work_in_both_lists
+  LET always = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailPages = "0,-1,2147483647" }))
+  LET once = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailOncePages = "0,-1,2147483647" }))
+  EXPECT always.ShouldFail(0) == true
+  EXPECT always.ShouldFail(0) == true
+  EXPECT always.ShouldFail(-1) == true
+  EXPECT always.ShouldFail(-1) == true
+  EXPECT always.ShouldFail(int.MaxValue) == true
+  EXPECT always.ShouldFail(int.MaxValue) == true
+  EXPECT always.ShouldFail(1) == false
+  EXPECT once.ShouldFail(0) == true
+  EXPECT once.ShouldFail(0) == false
+  EXPECT once.ShouldFail(-1) == true
+  EXPECT once.ShouldFail(-1) == false
+  EXPECT once.ShouldFail(int.MaxValue) == true
+  EXPECT once.ShouldFail(int.MaxValue) == false
+  EXPECT once.ShouldFail(1) == false
+FACT Blank_fault_page_lists_do_not_fail_any_page
+  LET plan = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailPages = " , ", FailOncePages = " , " }))
+  EXPECT plan.ShouldFail(0) == false
+  EXPECT plan.ShouldFail(-1) == false
+  EXPECT plan.ShouldFail(1) == false
+  EXPECT plan.ShouldFail(int.MaxValue) == false
+FACT Concurrent_first_calls_fail_once_per_page
+  LET plan = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailOncePages = string.Join(",", Enumerable.Range(1, 200)) }))
+  USING barrier = new System.Threading.Barrier(8)
+  LET workers = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() => Enumerable.Range(1, 200).Select(page => (Ready: barrier.SignalAndWait(TimeSpan.FromSeconds(10)), Failed: plan.ShouldFail(page), Finished: barrier.SignalAndWait(TimeSpan.FromSeconds(10)))).ToArray(), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray()
+  LET results = await Task.WhenAll(workers).WaitAsync(TimeSpan.FromSeconds(30))
+  EXPECT results.All(worker => worker.All(result => result.Ready && result.Finished)) == true
+  EXPECT Enumerable.Range(1, 200).All(page => results.Count(worker => worker[page - 1].Failed) == 1) == true
+  EXPECT plan.ShouldFail(1) == false
+FACT Each_page_listed_to_fail_once_fails_independently
+  LET plan = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailOncePages = "1, 3" }))
+  EXPECT plan.ShouldFail(3) == true
+  EXPECT plan.ShouldFail(1) == true
+  EXPECT plan.ShouldFail(3) == false
+  EXPECT plan.ShouldFail(1) == false
+FACT A_page_listed_to_fail_always_fails_every_time
+  LET plan = new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions { FailPages = "2" }))
+  EXPECT plan.ShouldFail(2) == true
+  EXPECT plan.ShouldFail(2) == true
+  EXPECT plan.ShouldFail(2) == true
+  EXPECT plan.ShouldFail(1) == false
+THROWS ArgumentNullException FaultPlan.ParsePages(null!)
+EXAMPLE FaultPlan.ParsePages("1, 3").SetEquals(new[] { 1, 3 }) == true
+FACT Empty_and_whitespace_page_lists_parse_to_empty_sets
+  DO Assert.Empty(FaultPlan.ParsePages(""))
+  DO Assert.Empty(FaultPlan.ParsePages("  \t"))
+FACT Parsed_fault_pages_are_immutable
+  LET pages = FaultPlan.ParsePages("1, 3")
+  LET set = (ISet<int>)pages
+  EXPECT NotSupportedException FROM set.Add(2)
+  EXPECT NotSupportedException FROM set.Remove(1)
+  EXPECT pages.SetEquals(new[] { 1, 3 }) == true
+FACT Parsed_membership_case_1
+  DO Assert.DoesNotContain(1, (IReadOnlySet<int>)FaultPlan.ParsePages(""))
+FACT Parsed_membership_case_2
+  DO Assert.Contains(5, (IReadOnlySet<int>)FaultPlan.ParsePages("4,5"))
+FACT Parsed_membership_case_3
+  DO Assert.Contains(1, (IReadOnlySet<int>)FaultPlan.ParsePages("01"))
+FACT Parsed_membership_case_4
+  DO Assert.Contains(1, (IReadOnlySet<int>)FaultPlan.ParsePages("+1,-2"))
+FACT Parsed_membership_case_5
+  DO Assert.Contains(-2, (IReadOnlySet<int>)FaultPlan.ParsePages("+1,-2"))
+FACT Parsed_membership_case_6
+  DO Assert.Contains(int.MaxValue, (IReadOnlySet<int>)FaultPlan.ParsePages("2147483647,-2147483648"))
+FACT Parsed_membership_case_7
+  DO Assert.Contains(int.MinValue, (IReadOnlySet<int>)FaultPlan.ParsePages("2147483647,-2147483648"))
+THROWS FormatException FaultPlan.ParsePages("1,invalid").Contains(1)
+THROWS OverflowException FaultPlan.ParsePages("2147483648").Contains(1)
+THROWS OverflowException FaultPlan.ParsePages("-2147483649").Contains(1)
+FACT Parsed_membership_case_8
+  DO Assert.DoesNotContain(1, (IReadOnlySet<int>)FaultPlan.ParsePages("12"))
+FACT Parsed_membership_case_9
+  DO Assert.DoesNotContain(1, (IReadOnlySet<int>)FaultPlan.ParsePages("21"))
+FACT Parsed_membership_case_10
+  DO Assert.Contains(1, (IReadOnlySet<int>)FaultPlan.ParsePages("12, 1, 21"))
+THROWS ArgumentNullException new FaultPlan(null!)
+THROWS ArgumentNullException FaultPlan.ParsePages(null!).Contains(1)

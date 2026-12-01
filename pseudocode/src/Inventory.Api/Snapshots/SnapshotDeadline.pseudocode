@@ -1,0 +1,60 @@
+FILE src/Inventory.Api/Snapshots/SnapshotDeadline.cs
+NAMESPACE Inventory.Api
+CLASS public sealed SnapshotDeadline : ISnapshotDeadline
+INJECT TimeProvider time
+OPTIONS SnapshotOptions options
+METHOD public async Task<ReadResult> RunAsync(Func<CancellationToken, Task<ReadResult>> read, CancellationToken cancellationToken)
+  GUARD read NOT NULL
+  USING deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(_options.SnapshotTimeoutMs), _time)
+  USING linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token)
+  TRY
+    LET result = await read(linked.Token)
+    DO cancellationToken.ThrowIfCancellationRequested()
+    IF deadline.IsCancellationRequested RETURN Late()
+    RETURN result
+  CATCH OperationCanceledException WHEN deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested
+    RETURN Late()
+  END
+METHOD private static ReadResult Late()
+  RETURN new ReadResult(null, new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0))
+FACT A_result_assembled_after_the_deadline_is_refused
+  LET time = new FakeTimeProvider()
+  LET deadline = SnapshotChecks.Deadline(time, 1000)
+  LET result = await deadline.RunAsync(token => { time.Advance(TimeSpan.FromSeconds(2)); return Task.FromResult(new ReadResult(new InventoryResponse([], []), null)); }, CancellationToken.None)
+  EXPECT result == new ReadResult(null, new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0))
+FACT A_result_within_the_deadline_is_returned
+  LET snapshot = new InventoryResponse([], [])
+  LET result = await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(token => Task.FromResult(new ReadResult(snapshot, null)), CancellationToken.None)
+  EXPECT ReferenceEquals(result.Snapshot, snapshot)
+FACT The_read_is_given_a_token_that_the_deadline_cancels
+  LET time = new FakeTimeProvider()
+  LET seen = CancellationToken.None
+  DO await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { seen = token; time.Advance(TimeSpan.FromSeconds(2)); return Task.FromResult(new ReadResult(null, null)); }, CancellationToken.None)
+  EXPECT seen.IsCancellationRequested == true
+FACT The_read_is_given_a_token_linked_to_the_callers
+  USING caller = new CancellationTokenSource()
+  LET seen = CancellationToken.None
+  EXPECT OperationCanceledException FROM await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(async token => { seen = token; await caller.CancelAsync(); return new ReadResult(null, null); }, caller.Token)
+  EXPECT seen.IsCancellationRequested == true
+FACT A_read_cancelled_by_the_caller_is_not_reported_late
+  USING caller = new CancellationTokenSource()
+  EXPECT OperationCanceledException FROM await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(async token => { await caller.CancelAsync(); token.ThrowIfCancellationRequested(); return new ReadResult(null, null); }, caller.Token)
+FACT A_read_stopped_by_the_deadline_is_reported_late
+  LET time = new FakeTimeProvider()
+  LET result = await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { time.Advance(TimeSpan.FromSeconds(2)); token.ThrowIfCancellationRequested(); return Task.FromResult(new ReadResult(null, null)); }, CancellationToken.None)
+  EXPECT result == new ReadResult(null, new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0))
+FACT A_missing_read_is_refused
+  EXPECT ArgumentNullException FROM await SnapshotChecks.Deadline(new FakeTimeProvider(), 1000).RunAsync(null!, CancellationToken.None)
+FACT A_caller_cancellation_at_the_deadline_instant_is_still_cancellation
+  LET time = new FakeTimeProvider()
+  USING caller = new CancellationTokenSource()
+  EXPECT OperationCanceledException FROM await SnapshotChecks.Deadline(time, 1000).RunAsync(async token => { time.Advance(TimeSpan.FromSeconds(2)); await caller.CancelAsync(); token.ThrowIfCancellationRequested(); return new ReadResult(null, null); }, caller.Token)
+FACT A_result_at_the_exact_deadline_is_refused
+  LET time = new FakeTimeProvider()
+  LET snapshot = new InventoryResponse([], [])
+  LET early = await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { time.Advance(TimeSpan.FromMilliseconds(999)); return Task.FromResult(new ReadResult(snapshot, null)); }, CancellationToken.None)
+  EXPECT ReferenceEquals(early.Snapshot, snapshot)
+  LET exact = await SnapshotChecks.Deadline(time, 1000).RunAsync(token => { time.Advance(TimeSpan.FromMilliseconds(1000)); return Task.FromResult(new ReadResult(snapshot, null)); }, CancellationToken.None)
+  EXPECT exact == new ReadResult(null, new CollectFailed(Problem.SnapshotTimeout, 0, 0, 0))
+THROWS ArgumentNullException new SnapshotDeadline(null!, Options.Create(new SnapshotOptions()))
+THROWS ArgumentNullException new SnapshotDeadline(TimeProvider.System, null!)

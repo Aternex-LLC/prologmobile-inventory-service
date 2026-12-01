@@ -1,0 +1,98 @@
+FILE {{Folder}}/RateOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE {{Ns}}
+CLASS public sealed RateOptions
+CONST public string SectionName = "{{Section}}"
+ATTR Range(1, 100000)
+PROP public int RequestsPerMinute { get; set; } = 60
+EXAMPLE new RateOptions().RequestsPerMinute == 60
+EXAMPLE HostChecks.IsValid(new RateOptions()) == true
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 1 }) == true
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 0 }) == false
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 100000 }) == true
+EXAMPLE HostChecks.IsValid(new RateOptions { RequestsPerMinute = 100001 }) == false
+FILE {{Folder}}/HostPolicies.cs
+USING System.Globalization
+USING System.Threading.RateLimiting
+USING Microsoft.AspNetCore.RateLimiting
+USING Microsoft.Extensions.Options
+NAMESPACE {{Ns}}
+CLASS public static HostPolicies
+CONST public string RatePolicy = "{{RatePolicy}}"
+METHOD public static void ValidateServices(ServiceProviderOptions options)
+  GUARD options NOT NULL
+  SET options.ValidateOnBuild = true
+  SET options.ValidateScopes = true
+METHOD public static void Server(Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions options)
+  GUARD options NOT NULL
+  SET options.AddServerHeader = false
+METHOD public static void Limits(RateLimiterOptions options)
+  GUARD options NOT NULL
+  SET options.RejectionStatusCode = StatusCodes.Status429TooManyRequests
+  SET options.OnRejected = RejectAsync
+  DO options.AddPolicy(RatePolicy, context => Partition(context))
+METHOD public static ValueTask RejectAsync(OnRejectedContext context, CancellationToken cancellationToken)
+  GUARD context NOT NULL
+  SET context.HttpContext.Response.Headers.RetryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter) ? Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture) : null
+  RETURN new ValueTask(TypedResults.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many requests", extensions: new Dictionary<string, object?> { ["problem"] = "{{RateLimitedCode}}" }).ExecuteAsync(context.HttpContext))
+METHOD public static RateLimitPartition<string> Partition(HttpContext context)
+  GUARD context NOT NULL
+  LET options = context.RequestServices.GetRequiredService<IOptions<RateOptions>>().Value
+  RETURN RateLimitPartition.GetFixedWindowLimiter(ClientKey(context) ?? RatePolicy, _ => new FixedWindowRateLimiterOptions { PermitLimit = options.RequestsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+METHOD public static string? ClientKey(HttpContext context)
+  GUARD context NOT NULL
+  RETURN context.Connection.RemoteIpAddress?.ToString()
+LIMITS context HostPolicies.ClientKey(_)
+FACT Requests_from_two_clients_get_independent_limiters
+  LET first = HostPolicies.Partition(HostChecks.Context("10.0.0.1"))
+  LET second = HostPolicies.Partition(HostChecks.Context("192.168.9.9"))
+  EXPECT first.PartitionKey != second.PartitionKey
+  EXPECT first.Factory(first.PartitionKey).AttemptAcquire().IsAcquired == true
+  EXPECT second.Factory(second.PartitionKey).AttemptAcquire().IsAcquired == true
+FACT The_rate_policy_admits_the_configured_requests_per_minute_and_queues_none
+  LET services = new ServiceCollection().AddSingleton(Microsoft.Extensions.Options.Options.Create(new RateOptions { RequestsPerMinute = 2 })).BuildServiceProvider()
+  LET partition = HostPolicies.Partition(new DefaultHttpContext { RequestServices = services })
+  LET limiter = partition.Factory(partition.PartitionKey)
+  EXPECT limiter.AttemptAcquire().IsAcquired == true
+  EXPECT limiter.AttemptAcquire().IsAcquired == true
+  EXPECT limiter.AttemptAcquire().IsAcquired == false
+FACT Refused_requests_are_answered_with_429
+  LET options = new RateLimiterOptions()
+  DO HostPolicies.Limits(options)
+  EXPECT options.RejectionStatusCode == 429
+FACT Service_validation_is_on_at_build_and_for_scopes
+  LET options = new ServiceProviderOptions()
+  DO HostPolicies.ValidateServices(options)
+  EXPECT (options.ValidateOnBuild, options.ValidateScopes) == (true, true)
+THROWS ArgumentNullException HostPolicies.ValidateServices(null!)
+THROWS ArgumentNullException HostPolicies.Limits(null!)
+THROWS ArgumentNullException HostPolicies.Server(null!)
+FACT A_refusal_without_retry_metadata_has_no_Retry_After
+  USING limiter = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 })
+  USING held = limiter.AttemptAcquire()
+  USING refused = limiter.AttemptAcquire()
+  LET context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() }
+  SET context.Response.Body = new MemoryStream()
+  DO await HostPolicies.RejectAsync(new OnRejectedContext { HttpContext = context, Lease = refused }, CancellationToken.None)
+  EXPECT context.Response.Headers.ContainsKey("Retry-After") == false
+  EXPECT context.Response.StatusCode == 429
+FACT RejectAsync_refuses_a_missing_context
+  EXPECT ArgumentNullException FROM await HostPolicies.RejectAsync(null!, CancellationToken.None).AsTask()
+THROWS ArgumentNullException HostPolicies.Partition(null!)
+THROWS ArgumentNullException await HostPolicies.RejectAsync(null!, CancellationToken.None).AsTask()
+FILE {{Folder}}/HostServices.cs
+USING Microsoft.Extensions.DependencyInjection.Extensions
+NAMESPACE {{Ns}}
+CLASS public static HostServices
+METHOD public static void AddHostPolicies(WebApplicationBuilder builder)
+  GUARD builder NOT NULL
+  DO builder.Host.UseDefaultServiceProvider(HostPolicies.ValidateServices)
+  DO builder.WebHost.ConfigureKestrel(HostPolicies.Server)
+  DO builder.Services.AddOptions<RateOptions>().BindConfiguration(RateOptions.SectionName).ValidateDataAnnotations().ValidateOnStart()
+  DO builder.Services.AddRateLimiter(HostPolicies.Limits)
+THROWS ArgumentNullException HostServices.AddHostPolicies(null!)
+FACT Building_the_host_validates_every_registration
+  LET builder = WebApplication.CreateBuilder()
+  DO HostServices.AddHostPolicies(builder)
+  DO builder.Services.AddSingleton<Uri>()
+  EXPECT AggregateException FROM builder.Build()

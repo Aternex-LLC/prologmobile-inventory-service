@@ -1,0 +1,8 @@
+FILE Examples/Interfaces/IShippingRate.cs
+NAMESPACE Examples.Interfaces
+INTERFACE public IShippingRate<TSelf> where TSelf : IShippingRate<TSelf>
+PROP static abstract TSelf Zero { get; }
+PROP decimal Amount { get; }
+METHOD static abstract TSelf operator +(TSelf left, TSelf right)
+METHOD bool IsFree()
+  RETURN Amount == 0m

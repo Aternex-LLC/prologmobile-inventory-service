@@ -1,0 +1,13 @@
+FILE tests/Inventory.Tests/LateReader.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed LateReader : ISnapshotReader
+FIELD private readonly FakeTimeProvider _time
+FIELD private readonly ReadResult _result
+CTOR public (FakeTimeProvider time, ReadResult result)
+  SET _time = time
+  SET _result = result
+PROP public int Calls { get; private set; }
+METHOD public Task<ReadResult> ReadAsync(CancellationToken cancellationToken)
+  SET Calls = Calls + 1
+  DO _time.Advance(TimeSpan.FromSeconds(121))
+  RETURN Task.FromResult(_result)

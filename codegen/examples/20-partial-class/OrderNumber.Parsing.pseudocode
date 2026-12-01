@@ -1,0 +1,12 @@
+FILE Examples/Partials/OrderNumber.Parsing.cs
+USING System.Diagnostics.CodeAnalysis
+USING System.Globalization
+NAMESPACE Examples.Partials
+CLASS public sealed partial OrderNumber
+METHOD public static bool TryParse(string? text, [NotNullWhen(true)] out OrderNumber? number)
+  SET number = null
+  IF text is null || !text.StartsWith(Prefix, StringComparison.Ordinal) RETURN false
+  SET number = Parse(text.AsSpan(Prefix.Length))
+  RETURN number is not null
+METHOD private static OrderNumber? Parse(ReadOnlySpan<char> digits)
+  RETURN int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0 ? new OrderNumber(value) : null
