@@ -1,0 +1,20 @@
+FILE Examples/Concurrency/SafeCounter.cs
+NAMESPACE Examples.Concurrency
+CLASS public sealed SafeCounter
+FIELD private readonly Lock _gate = new()
+FIELD private long _value
+PROP public long Value
+  GET
+    LOCK _gate
+      RETURN _value
+    END
+METHOD public static int AddWrapping(int left, int right)
+  UNCHECKED
+    RETURN left + right
+  END
+METHOD public void Add(long amount)
+  LOCK _gate
+    CHECKED
+      DO _value += amount
+    END
+  END

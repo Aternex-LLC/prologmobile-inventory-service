@@ -1,0 +1,3 @@
+using var {{name}}Response = await _httpClient.GetAsync({{uri}}, {{token}});
+{{name}}Response.EnsureSuccessStatusCode();
+var {{name}} = await {{name}}Response.Content.ReadFromJsonAsync<{{type}}>({{token}});

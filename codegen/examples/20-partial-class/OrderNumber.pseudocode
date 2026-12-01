@@ -1,0 +1,10 @@
+FILE Examples/Partials/OrderNumber.cs
+NAMESPACE Examples.Partials
+CLASS public sealed partial OrderNumber
+CONST public string Prefix = "ORD-"
+FIELD private readonly int _value
+CTOR public (int value)
+  GUARD value POSITIVE
+  SET _value = value
+METHOD public override string ToString()
+  RETURN $"{Prefix}{_value:D6}"

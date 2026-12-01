@@ -1,0 +1,12 @@
+FILE tests/Inventory.Tests/ScriptedHandler.cs
+NAMESPACE Inventory.Tests
+CLASS public sealed ScriptedHandler : HttpMessageHandler
+FIELD private readonly Queue<Func<CancellationToken, Task<HttpResponseMessage>>> _answers
+CTOR public (params Func<CancellationToken, Task<HttpResponseMessage>>[] answers)
+  SET _answers = new Queue<Func<CancellationToken, Task<HttpResponseMessage>>>(answers)
+PROP public List<HttpRequestMessage> Requests { get; } = []
+PROP public int Used => Requests.Count
+METHOD protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+  DO cancellationToken.ThrowIfCancellationRequested()
+  DO Requests.Add(request)
+  RETURN _answers.Dequeue()(cancellationToken)

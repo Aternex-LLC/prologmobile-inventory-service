@@ -1,0 +1,41 @@
+FILE tests/Inventory.Tests/UpstreamClientChecks.cs
+USING Microsoft.Extensions.DependencyInjection
+USING Microsoft.Extensions.Http.Resilience
+NAMESPACE Inventory.Tests
+CLASS public static UpstreamClientChecks
+FIELD public static readonly Uri Root = new("", UriKind.Relative)
+CONST public string Key = "client-key"
+METHOD public static bool IsValid(UpstreamOptions options)
+  RETURN System.ComponentModel.DataAnnotations.Validator.TryValidateObject(options, new System.ComponentModel.DataAnnotations.ValidationContext(options), null, true) && UpstreamOptionsRules.IsUsableBaseUrl(options) && UpstreamOptionsRules.IsUsableHeader(options) && UpstreamOptionsRules.HasCoherentTimeouts(options)
+METHOD public static UpstreamOptions Options(int circuitMinimumThroughput, int totalTimeoutMs, int concurrencyLimit, int maxResponseBytes = 1048576)
+  RETURN new UpstreamOptions { BaseUrl = new Uri("https://upstream.test/"), ApiKey = Key, AttemptTimeoutMs = 50, TotalTimeoutMs = totalTimeoutMs, RetryDelayMs = 1, MaxRetryAttempts = 2, CircuitMinimumThroughput = circuitMinimumThroughput, ConcurrencyLimit = concurrencyLimit, MaxResponseBytes = maxResponseBytes }
+METHOD public static HttpClient Client(ScriptedHandler handler, int circuitMinimumThroughput = 100, int totalTimeoutMs = 3000, int concurrencyLimit = 1000, int maxResponseBytes = 1048576, string header = "X-Api-Key", TimeProvider? timeProvider = null, int? fixedRetryDelayMs = null)
+  LET services = new ServiceCollection()
+  LET options = Options(circuitMinimumThroughput, totalTimeoutMs, concurrencyLimit, maxResponseBytes)
+  SET options.ApiKeyHeader = header
+  IF fixedRetryDelayMs is int delay
+    SET options.RetryDelayMs = delay
+    DO services.PostConfigureAll<HttpStandardResilienceOptions>(resilience => resilience.Retry.UseJitter = false)
+  END
+  DO services.AddSingleton(Microsoft.Extensions.Options.Options.Create(options))
+  IF timeProvider is not null
+    DO services.AddSingleton(timeProvider)
+  END
+  DO UpstreamClientServices.AddUpstreamClient<IRecordPageSource, RecordsClient>(services).ConfigurePrimaryHttpMessageHandler(() => handler)
+  RETURN services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient(typeof(IRecordPageSource).Name)
+METHOD public static async Task VerifyRetryDelayAsync(FakeTimeProvider timeProvider, Func<CancellationToken, Task<HttpResponseMessage>> firstAnswer, int? fixedRetryDelayMs = null)
+  USING handler = new ScriptedHandler(firstAnswer, UpstreamAnswers.Text("{}"))
+  USING client = Client(handler, timeProvider: timeProvider, fixedRetryDelayMs: fixedRetryDelayMs)
+  LET request = client.GetAsync(UpstreamClientChecks.Root)
+  DO Assert.Equal(1, handler.Used)
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(999))
+  DO Assert.Equal(1, handler.Used)
+  DO Assert.False(request.IsCompleted)
+  DO timeProvider.Advance(TimeSpan.FromMilliseconds(2))
+  USING response = await request.WaitAsync(TimeSpan.FromSeconds(5))
+  DO Assert.Equal(HttpStatusCode.OK, response.StatusCode)
+  DO Assert.Equal(2, handler.Used)
+METHOD public static WebApplication App(params string[] overrides)
+  LET builder = WebApplication.CreateBuilder(["--Upstream:BaseUrl=http://127.0.0.1:9/", "--Upstream:ApiKey=k", .. overrides])
+  DO UpstreamClientServices.AddUpstreamClient<IRecordPageSource, RecordsClient>(builder.Services)
+  RETURN builder.Build()

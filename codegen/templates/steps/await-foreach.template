@@ -1,0 +1,4 @@
+await foreach ({{header}})
+{
+    {{body}}
+}

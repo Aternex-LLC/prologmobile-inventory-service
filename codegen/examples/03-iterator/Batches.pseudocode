@@ -1,0 +1,9 @@
+FILE Examples/Iterators/Batches.cs
+NAMESPACE Examples.Iterators
+CLASS public static Batches
+METHOD public static IEnumerable<IReadOnlyList<T>> Split<T>(IReadOnlyList<T> items, int size)
+  NOTNULL items
+  DO ArgumentOutOfRangeException.ThrowIfLessThan(size, 1)
+  FOR var start = 0; start < items.Count; start += size
+    YIELD items.Skip(start).Take(size).ToArray()
+  END

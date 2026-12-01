@@ -1,0 +1,85 @@
+FILE src/Inventory.Mock/MockProgram.cs
+NAMESPACE Inventory.Mock
+CLASS public static MockProgram
+METHOD public static WebApplication CreateMockApp(string[] args)
+  GUARD args NOT NULL
+  LET builder = WebApplication.CreateBuilder(args)
+  DO builder.Services.AddOptions<MockOptions>().BindConfiguration(MockOptions.SectionName).ValidateDataAnnotations().Validate(options => Inventory.Api.UpstreamOptionsRules.IsUsableHeader(new Inventory.Api.UpstreamOptions { ApiKey = options.ApiKey, ApiKeyHeader = options.ApiKeyHeader }), "Invalid ApiKey or ApiKeyHeader").ValidateOnStart()
+  DO builder.Services.AddSingleton<IFaultPlan, FaultPlan>()
+  DO builder.Services.AddSingleton<MockEndpoint>()
+  LET app = builder.Build()
+  DO app.MapGet(MockEndpoint.Route, MockProgram.Records)
+  RETURN app
+METHOD public static IResult Records(MockEndpoint endpoint, HttpRequest request, int page = 1, int pageSize = 20)
+  GUARD endpoint NOT NULL
+  GUARD request NOT NULL
+  RETURN endpoint.Handle(request, page, pageSize)
+THROWS ArgumentNullException Inventory.Mock.MockProgram.CreateMockApp(null!)
+THROWS ArgumentNullException Inventory.Mock.MockProgram.Records(null!, new DefaultHttpContext().Request)
+THROWS ArgumentNullException Inventory.Mock.MockProgram.Records(new MockEndpoint(Microsoft.Extensions.Options.Options.Create(new MockOptions()), new FaultPlan(Microsoft.Extensions.Options.Options.Create(new MockOptions()))), null!)
+FACT Records_accepts_a_non_null_endpoint_and_request
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", RecordCount = 0 })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "k"
+  LET result = (Microsoft.AspNetCore.Http.HttpResults.Ok<Inventory.Api.RecordPage>)Inventory.Mock.MockProgram.Records(endpoint, request)
+  EXPECT result.Value!.TotalRecords == 0
+FACT CreateMockApp_binds_the_mock_configuration_section
+  AWAIT USING app = Inventory.Mock.MockProgram.CreateMockApp(["--Mock:ApiKey=section-key", "--Mock:RecordCount=42"])
+  LET options = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.Options.IOptions<MockOptions>>(app.Services).Value
+  EXPECT options.ApiKey == "section-key"
+  EXPECT options.RecordCount == 42
+FACT Configured_header_rules_reject_invalid_options
+  FOREACH setting in new[] { "--Mock:ApiKey=", "--Mock:ApiKey=café", "--Mock:ApiKeyHeader=" }
+    AWAIT USING app = Inventory.Mock.MockProgram.CreateMockApp(["--Mock:ApiKey=k", setting])
+    LET error = Record.Exception(() => Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.Options.IOptions<MockOptions>>(app.Services).Value)
+    EXPECT error is Microsoft.Extensions.Options.OptionsValidationException rejected && rejected.Failures.Contains("Invalid ApiKey or ApiKeyHeader")
+  END
+FACT Records_always_fails_a_configured_page
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", FailPages = "2" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "k"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 2, 20)).StatusCode == 500
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 2, 20)).StatusCode == 500
+FACT Records_rejects_unauthenticated_and_out_of_range_requests
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", RecordCount = 0 })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 20)).StatusCode == 401
+  DO request.Headers["X-Api-Key"] = "k"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 0, 20)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 0)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 26)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 20)).StatusCode == 200
+FACT Records_authenticates_and_validates_before_consuming_a_fault
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", FailOncePages = "1" })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 26)).StatusCode == 401
+  DO request.Headers["X-Api-Key"] = "k"
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 26)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 20)).StatusCode == 500
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 20)).StatusCode == 200
+FACT Records_accepts_non_null_arguments_at_the_guard_boundaries
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", RecordCount = 0 })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "k"
+  EXPECT Record.Exception(() => Inventory.Mock.MockProgram.Records(endpoint, request)) == null
+  LET page = ((Microsoft.AspNetCore.Http.HttpResults.Ok<Inventory.Api.RecordPage>)Inventory.Mock.MockProgram.Records(endpoint, request)).Value!
+  EXPECT (page.TotalRecords, page.Page, page.PageSize) == (0, 1, 20)
+FACT Records_enforces_pagination_boundaries_and_defaults
+  LET options = Microsoft.Extensions.Options.Options.Create(new MockOptions { ApiKey = "k", RecordCount = 0 })
+  LET endpoint = new MockEndpoint(options, new FaultPlan(options))
+  LET request = new DefaultHttpContext().Request
+  DO request.Headers["X-Api-Key"] = "k"
+  LET defaults = ((Microsoft.AspNetCore.Http.HttpResults.Ok<Inventory.Api.RecordPage>)Inventory.Mock.MockProgram.Records(endpoint, request)).Value!
+  EXPECT (defaults.Page, defaults.PageSize) == (1, 20)
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 1)).StatusCode == 200
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 25)).StatusCode == 200
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, int.MaxValue, 25)).StatusCode == 200
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 0, 20)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 20)).StatusCode == 200
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 0)).StatusCode == 400
+  EXPECT ((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)Inventory.Mock.MockProgram.Records(endpoint, request, 1, 26)).StatusCode == 400

@@ -1,0 +1,32 @@
+FILE Examples/Expressions/OrderMath.cs
+NAMESPACE Examples.Expressions
+CLASS public static OrderMath
+METHOD public static int[] Merge(int[] first, int[] second)
+  RETURN [.. first, .. second, 0]
+METHOD public static (decimal Total, int Count) Summarize(IReadOnlyList<decimal> prices)
+  RETURN (prices.Sum(), prices.Count)
+METHOD public static decimal Average(IReadOnlyList<decimal> prices)
+  LET (total, count) = Summarize(prices)
+  RETURN count == 0 ? 0m : total / count
+METHOD public static string[] LastTwo(string[] items)
+  RETURN items[^2..]
+METHOD public static string Label(string? name)
+  RETURN name?.Trim() ?? throw new ArgumentNullException(nameof(name))
+METHOD public static string Json(string sku, int quantity)
+  RETURN $$"""{"sku":"{{sku}}","quantity":{{quantity}}}"""
+METHOD public static IEnumerable<string> ExpensiveSkus(IEnumerable<(string Sku, decimal Price)> items)
+  RETURN from item in items where item.Price > 100m orderby item.Sku select item.Sku
+METHOD public static Func<decimal, decimal> Discount(decimal percent)
+  RETURN price => price * (1m - (percent / 100m))
+METHOD public static List<string> Normalize(List<string>? names)
+  SET names ??= []
+  DO names.RemoveAll(string.IsNullOrWhiteSpace)
+  RETURN names
+METHOD public static int? Cheapest(int[] prices)
+  LET int? best = null
+  FOREACH var price in prices
+    SET best = best is null || price < best ? price : best
+  END
+  RETURN best
+METHOD public static int? FirstLength(string[]? names)
+  RETURN names?[0].Length

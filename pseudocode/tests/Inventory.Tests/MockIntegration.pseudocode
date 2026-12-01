@@ -1,0 +1,142 @@
+FILE tests/Inventory.Tests/MockIntegration.cs
+USING System.Net
+USING System.Net.Http.Json
+USING Inventory.Api
+USING Inventory.Mock
+USING Xunit
+NAMESPACE Inventory.Tests
+CLASS public static MockIntegration
+FACT Invalid_record_count_is_rejected_at_host_start
+  EXPECT Microsoft.Extensions.Options.OptionsValidationException FROM await Servers.StartMockAsync("--Mock:ApiKey=key", "--Mock:RecordCount=-1").WaitAsync(TimeSpan.FromSeconds(10))
+FACT Mock_get_with_a_null_key_omits_the_configured_header
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:ApiKeyHeader=X-Other-Key")
+  USING response = await Calls.MockGetAsync(mock, "", null, "X-Other-Key").WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT response.RequestMessage!.Headers.Contains("X-Other-Key") == false
+  EXPECT response.StatusCode == HttpStatusCode.Unauthorized
+FACT Mock_get_with_an_empty_key_sends_an_empty_header
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:ApiKeyHeader=X-Other-Key")
+  USING response = await Calls.MockGetAsync(mock, "", "", "X-Other-Key").WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT response.RequestMessage!.Headers.Contains("X-Other-Key") == true
+  EXPECT response.RequestMessage.Headers.GetValues("X-Other-Key").Single() == ""
+  EXPECT response.StatusCode == HttpStatusCode.Unauthorized
+FACT Mock_get_rejects_an_invalid_header_name
+  AWAIT USING mock = await Servers.StartMockAsync()
+  EXPECT ArgumentException FROM await GetWithInvalidHeaderAsync()
+  LOCAL async Task GetWithInvalidHeaderAsync()
+    USING response = await Calls.MockGetAsync(mock, "", Servers.MockKey, "Bad Header").WaitAsync(TimeSpan.FromSeconds(10))
+  END
+FACT Mock_get_builds_the_route_and_query_and_sends_the_optional_header
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=7")
+  USING empty = await Calls.MockGetAsync(mock, "").WaitAsync(TimeSpan.FromSeconds(10))
+  USING query = await Calls.MockGetAsync(mock, "?page=2&pageSize=5").WaitAsync(TimeSpan.FromSeconds(10))
+  USING noKey = await Calls.MockGetAsync(mock, "", null).WaitAsync(TimeSpan.FromSeconds(10))
+  USING wrongHeader = await Calls.MockGetAsync(mock, "?", Servers.MockKey, "X-Other-Key").WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT empty.RequestMessage!.RequestUri!.AbsolutePath == "/api/records"
+  EXPECT empty.RequestMessage.RequestUri.Query == ""
+  EXPECT empty.RequestMessage.Headers.GetValues("X-Client-Key").Single() == Servers.MockKey
+  EXPECT query.RequestMessage!.RequestUri!.AbsolutePath == "/api/records"
+  EXPECT query.RequestMessage.RequestUri.Query == "?page=2&pageSize=5"
+  EXPECT query.RequestMessage.Headers.GetValues("X-Client-Key").Single() == Servers.MockKey
+  EXPECT empty.StatusCode == System.Net.HttpStatusCode.OK
+  EXPECT query.StatusCode == System.Net.HttpStatusCode.OK
+  EXPECT noKey.StatusCode == System.Net.HttpStatusCode.Unauthorized
+  EXPECT wrongHeader.StatusCode == System.Net.HttpStatusCode.Unauthorized
+FACT Invalid_fault_page_lists_stop_the_mock_at_start
+  AWAIT USING firstOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", "--Mock:FailPages=1,typo"]))
+  LET first = firstOwner.App
+  EXPECT (await Record.ExceptionAsync(() => first.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("FailPages", StringComparison.Ordinal)
+  AWAIT USING secondOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", "--Mock:FailOncePages=2,0"]))
+  LET second = secondOwner.App
+  EXPECT (await Record.ExceptionAsync(() => second.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("FailOncePages", StringComparison.Ordinal)
+FACT A_missing_key_stops_the_mock_at_start
+  AWAIT USING appOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey="]))
+  LET app = appOwner.App
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("ApiKey", StringComparison.Ordinal)
+FACT Api_keys_with_line_breaks_stop_the_mock_at_start
+  AWAIT USING carriageReturnOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=a\rb"]))
+  LET carriageReturn = carriageReturnOwner.App
+  EXPECT (await Record.ExceptionAsync(() => carriageReturn.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("ApiKey", StringComparison.Ordinal)
+  AWAIT USING lineFeedOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=a\nb"]))
+  LET lineFeed = lineFeedOwner.App
+  EXPECT (await Record.ExceptionAsync(() => lineFeed.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("ApiKey", StringComparison.Ordinal)
+FACT Client_key_rules_are_enforced_at_start
+  FOREACH setting in new[] { "--Mock:ApiKey=café", "--Mock:ApiKey=a\tb", "--Mock:ApiKeyHeader=Content-Type", "--Mock:ApiKeyHeader=Content-Length", "--Mock:ApiKeyHeader=Max-Forwards" }
+    AWAIT USING appOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", setting]))
+    LET app = appOwner.App
+    EXPECT (await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))) is not null
+  END
+FACT An_empty_key_header_name_stops_the_mock_at_start
+  AWAIT USING appOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", "--Mock:ApiKeyHeader="]))
+  LET app = appOwner.App
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("ApiKeyHeader", StringComparison.Ordinal)
+FACT A_key_header_name_that_is_not_an_http_token_stops_the_mock_at_start
+  AWAIT USING appOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", "--Mock:ApiKeyHeader=X Api Key"]))
+  LET app = appOwner.App
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("ApiKeyHeader", StringComparison.Ordinal)
+FACT Data_annotations_are_validated_when_the_mock_starts
+  AWAIT USING owner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", "--Mock:RecordCount=1000001"]))
+  EXPECT Microsoft.Extensions.Options.OptionsValidationException FROM await owner.App.StartAsync().WaitAsync(TimeSpan.FromSeconds(10))
+FACT A_record_count_above_the_limit_stops_the_mock_at_start
+  AWAIT USING appOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", "--Mock:RecordCount=1000001"]))
+  LET app = appOwner.App
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("RecordCount", StringComparison.Ordinal)
+FACT A_valid_request_returns_the_page_with_its_totals
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=7")
+  USING response = await Calls.MockGetAsync(mock, "?page=2&pageSize=5").WaitAsync(TimeSpan.FromSeconds(10))
+  LET page = await response.Content.ReadFromJsonAsync<RecordPage>().WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT page!.Records!.Count == 2
+  EXPECT (page.Page, page.PageSize) == (2, 5)
+  EXPECT page.TotalPages == 2
+  EXPECT page.TotalRecords == 7
+FACT An_empty_catalog_is_served_with_zero_totals
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=0")
+  USING response = await Calls.MockGetAsync(mock, "?page=1&pageSize=5").WaitAsync(TimeSpan.FromSeconds(10))
+  LET page = await response.Content.ReadFromJsonAsync<RecordPage>().WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT (page!.Page, page.PageSize, page.Records!.Count, page.TotalPages, page.TotalRecords) == (1, 5, 0, 0, 0)
+FACT A_large_page_past_the_end_is_empty
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:RecordCount=7")
+  USING response = await Calls.MockGetAsync(mock, "?page=2147483647&pageSize=25").WaitAsync(TimeSpan.FromSeconds(10))
+  LET page = await response.Content.ReadFromJsonAsync<RecordPage>().WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT response.StatusCode == HttpStatusCode.OK
+  EXPECT (page!.Page, page.PageSize, page.Records!.Count, page.TotalPages, page.TotalRecords) == (2147483647, 25, 0, 1, 7)
+FACT Defaults_are_page_one_of_twenty
+  AWAIT USING mock = await Servers.StartMockAsync()
+  USING response = await Calls.MockGetAsync(mock, "").WaitAsync(TimeSpan.FromSeconds(10))
+  LET page = await response.Content.ReadFromJsonAsync<RecordPage>().WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT (page!.Page, page.PageSize, page.Records!.Count, page.TotalPages, page.TotalRecords) == (1, 20, 20, 8, 157)
+FACT A_missing_key_header_is_a_401
+  AWAIT USING mock = await Servers.StartMockAsync()
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1", null).WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.Unauthorized
+FACT An_empty_configured_key_stops_the_mock_at_start
+  AWAIT USING appOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey="]))
+  LET app = appOwner.App
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("ApiKey", StringComparison.Ordinal)
+FACT An_empty_key_is_a_401
+  AWAIT USING mock = await Servers.StartMockAsync()
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1", "").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.Unauthorized
+FACT A_wrong_key_is_a_401
+  AWAIT USING mock = await Servers.StartMockAsync()
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1", "wrong").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.Unauthorized
+FACT The_configured_key_and_header_are_the_ones_checked
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:ApiKey=other-key", "--Mock:ApiKeyHeader=X-Other-Key")
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1", "other-key", "X-Other-Key").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.OK
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1", "other-key").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.Unauthorized
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.Unauthorized
+FACT A_page_set_to_fail_always_answers_500_every_time
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:FailPages=2")
+  EXPECT await Calls.MockStatusAsync(mock, "?page=2").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.InternalServerError
+  EXPECT await Calls.MockStatusAsync(mock, "?page=2").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.InternalServerError
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.OK
+FACT A_negative_record_count_stops_the_mock_at_start
+  AWAIT USING appOwner = new Servers(Inventory.Mock.MockProgram.CreateMockApp(["--urls=http://127.0.0.1:0", "--Mock:ApiKey=k", "--Mock:RecordCount=-1"]))
+  LET app = appOwner.App
+  EXPECT (await Record.ExceptionAsync(() => app.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)))).ToString().Contains("RecordCount", StringComparison.Ordinal)
+FACT A_page_or_size_out_of_range_is_a_400
+  AWAIT USING mock = await Servers.StartMockAsync()
+  EXPECT await Calls.MockStatusAsync(mock, "?page=0").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.BadRequest
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1&pageSize=26").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.BadRequest
+FACT A_page_set_to_fail_once_answers_500_then_200
+  AWAIT USING mock = await Servers.StartMockAsync("--Mock:FailOncePages=1")
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.InternalServerError
+  EXPECT await Calls.MockStatusAsync(mock, "?page=1").WaitAsync(TimeSpan.FromSeconds(10)) == HttpStatusCode.OK

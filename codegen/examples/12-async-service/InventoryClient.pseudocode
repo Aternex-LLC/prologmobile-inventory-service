@@ -1,0 +1,21 @@
+FILE Examples/Services/InventoryClient.cs
+USING System.Net.Http.Json
+USING Examples.Exceptions
+USING Examples.Interfaces
+USING Examples.Records
+NAMESPACE Examples.Services
+CLASS public sealed InventoryClient : IInventorySource
+FIELD private readonly HttpClient _httpClient
+CTOR public (HttpClient httpClient)
+  NOTNULL httpClient
+  SET _httpClient = httpClient
+PROP public string Name => "inventory"
+METHOD public async Task<IReadOnlyList<InventoryLine>> GetLinesAsync(int page, CancellationToken cancellationToken)
+  TRY
+    USING response = await _httpClient.GetAsync(new Uri($"api/lines?page={page}", UriKind.Relative), cancellationToken)
+    DO response.EnsureSuccessStatusCode()
+    LET lines = await response.Content.ReadFromJsonAsync<InventoryLine[]>(cancellationToken)
+    RETURN lines ?? []
+  CATCH HttpRequestException exception WHEN !cancellationToken.IsCancellationRequested
+    THROW new InventoryUnavailableException(exception)
+  END

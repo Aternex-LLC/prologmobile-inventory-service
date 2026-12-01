@@ -1,0 +1,62 @@
+{
+ "src/Inventory.Api/Upstream/BudgetStartHandler.cs": {
+  "component": "upstream-client",
+  "sha256": "2758c59c63133724a762d15f247d9d29b5fdc9a9da45e539852e9347d248bf4d"
+ },
+ "src/Inventory.Api/Upstream/BufferingHandler.cs": {
+  "component": "upstream-client",
+  "sha256": "eba8c6f0531afb45cde9f8af7ad92b36f214d620b79465230aeee376ccd51c41"
+ },
+ "src/Inventory.Api/Upstream/UpstreamClientServices.cs": {
+  "component": "upstream-client",
+  "sha256": "ebc82c86f772b27e7909755ff57340431c379a23b0a6e5aff294d36b2da59412"
+ },
+ "src/Inventory.Api/Upstream/UpstreamFailure.cs": {
+  "component": "upstream-client",
+  "sha256": "2eed58468e1bf5a30c74c818338a8aa09bf3200de2f3bea39313a1af354db9ea"
+ },
+ "src/Inventory.Api/Upstream/UpstreamOptions.cs": {
+  "component": "upstream-client",
+  "sha256": "75555654edb7e3014cad50d04aa853965f93207f9b3ba4d20b79930ac74846e0"
+ },
+ "src/Inventory.Api/Upstream/UpstreamOptionsRules.cs": {
+  "component": "upstream-client",
+  "sha256": "66de963bca79e87f4b8fcce3abe6eae63894fd3e87aa495f157e33f105d87a04"
+ },
+ "src/Inventory.Api/Upstream/UpstreamTransportErrors.cs": {
+  "component": "upstream-client",
+  "sha256": "7b25a2a8ba109f0a6c2b3823b9c9936334a31f6b2d9cc66ec19edc2cfd848efe"
+ },
+ "tests/Inventory.Tests/CutOffContent.cs": {
+  "component": "upstream-client",
+  "sha256": "f4aa9c7306b1b62a971e58a1091548c013b4fe8eda60798a113cc45fc09eb0fc"
+ },
+ "tests/Inventory.Tests/ScriptedHandler.cs": {
+  "component": "upstream-client",
+  "sha256": "d1354567d7d38f836cb362a72ec88b579bb16cc99082d1829277d8481339a46c"
+ },
+ "tests/Inventory.Tests/StalledContent.cs": {
+  "component": "upstream-client",
+  "sha256": "147b3d0d0020d3b55adedde901bd6ecbf2d92429470ca690b43f094809d370b0"
+ },
+ "tests/Inventory.Tests/TrackedContent.cs": {
+  "component": "upstream-client",
+  "sha256": "0b20bb488182bbb890b88c2edca378047cda27f739eff0527ccab151ca2c0d51"
+ },
+ "tests/Inventory.Tests/UnsizedContent.cs": {
+  "component": "upstream-client",
+  "sha256": "8ccbcf10cde6116f0647180f0e14e558e15025c4022e9126321246a2254cb90b"
+ },
+ "tests/Inventory.Tests/UpstreamAnswers.cs": {
+  "component": "upstream-client",
+  "sha256": "086db0073808e5b82e415e82f21ae3f770514bb1e0dd292ad49c7d9f562d40f3"
+ },
+ "tests/Inventory.Tests/UpstreamClientChecks.cs": {
+  "component": "upstream-client",
+  "sha256": "7afc20b0f9eaf8933e4a5ccb9dd4723ac906d2905ecce713606a461cbc0f5085"
+ },
+ "tests/Inventory.Tests/UpstreamRetryAnswers.cs": {
+  "component": "upstream-client",
+  "sha256": "371304fd31bc48897698fd4f5ebb894a73e485781793d2df83709c009b8defa5"
+ }
+}

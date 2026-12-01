@@ -1,0 +1,99 @@
+FILE src/Inventory.Mock/MockOptions.cs
+USING System.ComponentModel.DataAnnotations
+NAMESPACE Inventory.Mock
+CLASS public sealed MockOptions
+CONST public string SectionName = "Mock"
+ATTR Required
+ATTR RegularExpression(@"\A[^\r\n]*\z")
+PROP public string ApiKey { get; set; } = ""
+ATTR Required
+ATTR RegularExpression(@"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+PROP public string ApiKeyHeader { get; set; } = "X-Api-Key"
+ATTR Range(0, 1000000)
+PROP public int RecordCount { get; set; } = 157
+ATTR ValidFaultPages
+PROP public string FailPages { get; set; } = ""
+ATTR ValidFaultPages
+PROP public string FailOncePages { get; set; } = ""
+METHOD public static bool ValidFaultPages(string pages)
+  GUARD pages NOT NULL
+  RETURN string.IsNullOrWhiteSpace(pages) || SplitFaultPages(pages, StringSplitOptions.None).All(ValidFaultPage)
+METHOD internal static bool ValidFaultPage(string part)
+  TRY
+    LET number = ParseFaultPage(part)
+    RETURN number > 0 && part.Trim() == number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+  CATCH FormatException
+    RETURN false
+  CATCH OverflowException
+    RETURN false
+  END
+METHOD internal static int ParseFaultPage(string part)
+  RETURN int.Parse(part, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture)
+METHOD internal static IReadOnlyList<string> SplitFaultPages(string pages, StringSplitOptions options)
+  GUARD pages NOT NULL
+  RETURN Array.AsReadOnly(pages.Split(',', options | StringSplitOptions.TrimEntries))
+THROWS ArgumentNullException MockOptions.ValidFaultPages(null!)
+THROWS ArgumentNullException MockOptions.ValidFaultPage(null!)
+FACT Null_fault_page_part_is_rejected
+  EXPECT ArgumentNullException FROM MockOptions.ValidFaultPage(null!)
+THROWS ArgumentNullException MockOptions.SplitFaultPages(null!, StringSplitOptions.None)
+FACT Empty_input_passes_the_fault_page_helper_null_guards
+  EXPECT MockOptions.ValidFaultPages("") == true
+  EXPECT MockOptions.ValidFaultPage("") == false
+  DO Assert.Equal(new[] { "" }, MockOptions.SplitFaultPages("", StringSplitOptions.None))
+FACT Split_fault_pages_returns_a_read_only_sequence
+  LET pages = MockOptions.SplitFaultPages("", StringSplitOptions.None)
+  DO Assert.Equal(new[] { "" }, pages)
+  EXPECT NotSupportedException FROM ((IList<string>)pages).Add("1")
+FACT Fault_page_lists_allow_blank_or_canonical_entries_but_reject_empty_entries
+  EXPECT MockOptions.ValidFaultPages("") == true
+  EXPECT MockOptions.ValidFaultPages("  \t") == true
+  EXPECT MockOptions.ValidFaultPages("1") == true
+  EXPECT MockOptions.ValidFaultPages("1, 2") == true
+  EXPECT MockOptions.ValidFaultPages("1,") == false
+  EXPECT MockOptions.ValidFaultPages("1,,2") == false
+  EXPECT MockOptions.ValidFaultPages(",1") == false
+FACT Fault_page_entries_accept_only_canonical_positive_int_values
+  EXPECT MockOptions.ValidFaultPage("1") == true
+  EXPECT MockOptions.ValidFaultPage("2147483647") == true
+  EXPECT MockOptions.ValidFaultPage("0") == false
+  EXPECT MockOptions.ValidFaultPage("2147483648") == false
+  EXPECT MockOptions.ValidFaultPage("+1") == false
+  EXPECT MockOptions.ValidFaultPage("-1") == false
+  EXPECT MockOptions.ValidFaultPage("01") == false
+FACT Default_api_key_is_empty_and_invalid
+  LET options = new MockOptions()
+  EXPECT options.ApiKey == ""
+  EXPECT Validator.TryValidateObject(options, new ValidationContext(options), null, true) == false
+FACT Fault_page_properties_are_validated_directly
+  LET valid = new MockOptions { ApiKey = "k", FailPages = "1, 2", FailOncePages = "" }
+  LET invalidAlways = new MockOptions { ApiKey = "k", FailPages = "1,typo" }
+  LET invalidOnce = new MockOptions { ApiKey = "k", FailOncePages = "2,0" }
+  LET nullPages = new MockOptions { ApiKey = "k", FailPages = null! }
+  EXPECT Validator.TryValidateObject(valid, new ValidationContext(valid), null, true) == true
+  EXPECT Validator.TryValidateObject(invalidAlways, new ValidationContext(invalidAlways), null, true) == false
+  EXPECT Validator.TryValidateObject(invalidOnce, new ValidationContext(invalidOnce), null, true) == false
+  EXPECT Validator.TryValidateObject(nullPages, new ValidationContext(nullPages), null, true) == false
+FACT Record_count_boundary_values_are_valid
+  LET zero = new MockOptions { RecordCount = 0, ApiKey = "k" }
+  LET maximum = new MockOptions { RecordCount = 1000000, ApiKey = "k" }
+  EXPECT System.ComponentModel.DataAnnotations.Validator.TryValidateObject(zero, new System.ComponentModel.DataAnnotations.ValidationContext(zero), null, true) == true
+  EXPECT System.ComponentModel.DataAnnotations.Validator.TryValidateObject(maximum, new System.ComponentModel.DataAnnotations.ValidationContext(maximum), null, true) == true
+FACT A_record_count_above_the_maximum_is_invalid
+  LET aboveMaximum = new MockOptions { RecordCount = 1000001, ApiKey = "k" }
+  EXPECT Validator.TryValidateObject(aboveMaximum, new ValidationContext(aboveMaximum), null, true) == false
+FACT A_negative_record_count_is_invalid
+  LET negative = new MockOptions { RecordCount = -1, ApiKey = "k" }
+  EXPECT System.ComponentModel.DataAnnotations.Validator.TryValidateObject(negative, new System.ComponentModel.DataAnnotations.ValidationContext(negative), null, true) == false
+FACT Null_key_and_header_are_invalid
+  LET missingKey = new MockOptions { ApiKey = null! }
+  LET missingHeader = new MockOptions { ApiKey = "k", ApiKeyHeader = null! }
+  EXPECT System.ComponentModel.DataAnnotations.Validator.TryValidateObject(missingKey, new System.ComponentModel.DataAnnotations.ValidationContext(missingKey), null, true) == false
+  EXPECT System.ComponentModel.DataAnnotations.Validator.TryValidateObject(missingHeader, new System.ComponentModel.DataAnnotations.ValidationContext(missingHeader), null, true) == false
+FACT A_single_line_api_key_is_valid
+  LET options = new MockOptions { ApiKey = "a b" }
+  EXPECT System.ComponentModel.DataAnnotations.Validator.TryValidateObject(options, new System.ComponentModel.DataAnnotations.ValidationContext(options), null, true) == true
+  FOREACH key in new[] { "", " ", "a\rb", "a\nb" }
+    LET invalid = new MockOptions { ApiKey = key }
+    EXPECT Validator.TryValidateObject(invalid, new ValidationContext(invalid), null, true) == false
+  END

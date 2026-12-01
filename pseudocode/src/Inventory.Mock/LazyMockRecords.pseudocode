@@ -1,0 +1,91 @@
+FILE src/Inventory.Mock/LazyMockRecords.cs
+USING System.Collections.Concurrent
+USING System.Collections.Generic
+USING System.Linq
+USING Inventory.Api
+NAMESPACE Inventory.Mock
+CLASS public sealed LazyMockRecords
+FIELD private readonly int _count
+FIELD private readonly Func<int, SourceRecord> _createRecord
+FIELD private readonly ConcurrentDictionary<int, SourceRecord> _records = new()
+CTOR public (int count, Func<int, SourceRecord>? createRecord = null)
+  GUARD count NOT NEGATIVE
+  SET _count = count
+  SET _createRecord = createRecord ?? MockCatalog.Record
+PROP public int Count => _count
+PROP public SourceRecord this[int index]
+  GET
+    GUARD index NOT NEGATIVE
+    DO ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _count)
+    RETURN _records.GetOrAdd(index, key => _createRecord(key + 1))
+METHOD public IEnumerator<SourceRecord> GetEnumerator()
+  RETURN ((IEnumerable<SourceRecord>)Enumerable.Range(0, _count).Select(index => this[index]).ToArray()).GetEnumerator()
+FACT Repeated_index_access_returns_the_same_record_instance
+  LET records = new LazyMockRecords(1)
+  EXPECT object.ReferenceEquals(records[0], records[0]) == true
+FACT Enumeration_captures_a_snapshot_before_iteration
+  LET version = 0
+  LET records = new LazyMockRecords(2, index => MockCatalog.Record(index) with { Name = $"Version {version}" })
+  USING snapshot = records.GetEnumerator()
+  SET version = 1
+  EXPECT snapshot.MoveNext() == true
+  EXPECT snapshot.Current.Name == "Version 0"
+  EXPECT snapshot.MoveNext() == true
+  EXPECT snapshot.Current.Name == "Version 0"
+  EXPECT snapshot.MoveNext() == false
+FACT Enumerators_do_not_expose_a_mutable_collection
+  LET records = new LazyMockRecords(1)
+  USING snapshot = records.GetEnumerator()
+  EXPECT snapshot is ICollection<SourceRecord> == false
+  EXPECT snapshot.MoveNext() == true
+  EXPECT snapshot.Current == MockCatalog.Record(1)
+FACT Zero_count_never_invokes_the_factory
+  LET created = new List<int>()
+  LET records = new LazyMockRecords(0, index => { created.Add(index); return MockCatalog.Record(index); })
+  EXPECT records.Count == 0
+  USING snapshot = records.GetEnumerator()
+  EXPECT snapshot.MoveNext() == false
+  DO Assert.Empty(created)
+  EXPECT ArgumentOutOfRangeException FROM new LazyMockRecords(-1)
+FACT Lazy_count_guard_accepts_zero_and_rejects_negative_one
+  LET records = new LazyMockRecords(0)
+  EXPECT records.Count is 0
+  EXPECT records.Count == 0
+  USING empty = records.GetEnumerator()
+  EXPECT empty.MoveNext() == false
+  EXPECT ArgumentOutOfRangeException FROM records[0]
+  LET error = Assert.Throws<ArgumentOutOfRangeException>(() => new LazyMockRecords(-1))
+  EXPECT error.ParamName == "count"
+  EXPECT error.ActualValue == (object)(-1)
+FACT Lazy_records_only_create_read_indices_and_cache_them
+  LET created = new List<int>()
+  LET records = new LazyMockRecords(3, index => { created.Add(index); return MockCatalog.Record(index); })
+  EXPECT records.Count == 3
+  EXPECT created.Count is 0
+  LET last = records[2]
+  EXPECT last == MockCatalog.Record(3)
+  EXPECT created.Count is 1
+  EXPECT object.ReferenceEquals(last, records[2]) == true
+  EXPECT created.Count is 1
+  EXPECT records[0] == MockCatalog.Record(1)
+  EXPECT created.Count == 2
+  EXPECT ArgumentOutOfRangeException FROM records[-1]
+  EXPECT ArgumentOutOfRangeException FROM records[3]
+  EXPECT Enumerable.Range(0, records.Count).Select(index => records[index].Id).SequenceEqual(Enumerable.Range(1, 3).Select(index => MockCatalog.Record(index).Id)) == true
+  EXPECT created.Count == 3
+  EXPECT Enumerable.Range(0, records.Count).Select(index => records[index]).Count() == 3
+FACT Paging_lazy_records_only_creates_the_requested_slice
+  LET created = new List<int>()
+  LET records = new LazyMockRecords(7, index => { created.Add(index); return MockCatalog.Record(index); })
+  LET page = MockCatalog.Page(records, 2, 5)
+  EXPECT page.Records!.Select(record => record!.Id).SequenceEqual(Enumerable.Range(6, 2).Select(index => MockCatalog.Record(index).Id)) == true
+  EXPECT created.Count == 2
+  DO Assert.Contains(6, created)
+  DO Assert.Contains(7, created)
+  EXPECT MockCatalog.Page(records, 3, 5).Records!.Count is 0
+  EXPECT created.Count == 2
+  LET first = MockCatalog.Page(records, 1, 5)
+  EXPECT first.Records!.Count == 5
+  EXPECT created.Count == 7
+LIMITS count new LazyMockRecords(_)
+LIMITS index new LazyMockRecords(3)[_]

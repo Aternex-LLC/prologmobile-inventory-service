@@ -1,0 +1,15 @@
+FILE Examples/Exceptions/SafeRunner.cs
+NAMESPACE Examples.Exceptions
+CLASS public static SafeRunner
+METHOD public static async Task<bool> TryRunAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+  GUARD work NOT NULL
+  TRY
+    AWAIT work(cancellationToken)
+    RETURN true
+  CATCH OperationCanceledException WHEN cancellationToken.IsCancellationRequested
+    THROW
+  CATCH Exception exception WHEN exception is TimeoutException or IOException
+    RETURN false
+  FINALLY
+    DO GC.KeepAlive(work)
+  END

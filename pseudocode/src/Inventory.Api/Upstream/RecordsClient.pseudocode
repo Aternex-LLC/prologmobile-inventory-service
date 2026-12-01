@@ -1,0 +1,442 @@
+FILE src/Inventory.Api/Upstream/RecordsClient.cs
+USING System.Net
+USING System.Net.Http
+USING System.Net.Http.Json
+USING Microsoft.Extensions.DependencyInjection
+USING Microsoft.Extensions.Logging
+USING Microsoft.Extensions.Logging.Abstractions
+USING System.Text.Json
+USING System.Text.Json.Serialization
+USING Polly.CircuitBreaker
+USING Polly.RateLimiting
+USING Polly.Timeout
+NAMESPACE Inventory.Api
+CLASS public sealed RecordsClient : IRecordPageSource
+FIELD private readonly HttpClient _httpClient
+FIELD private readonly ILogger<RecordsClient> _logger
+CTOR public (HttpClient httpClient, ILogger<RecordsClient>? logger = null)
+  GUARD httpClient NOT NULL
+  SET _httpClient = httpClient
+  SET _logger = logger ?? NullLogger<RecordsClient>.Instance
+METHOD public async Task<PageResult> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken)
+  GUARD page POSITIVE
+  GUARD pageSize IN PageRules.MinPageSize..PageRules.MaxPageSize
+  TRY
+    USING response = await SendAsync(page, pageSize, cancellationToken)
+    RETURN await PageBodyReader.AnswerAsync(response, page, _logger, cancellationToken)
+  CATCH Exception error WHEN UpstreamTransportErrors.IsHandled(error, cancellationToken)
+    RETURN new CollectFailed(UpstreamProblems.For(UpstreamTransportErrors.Classify(error)), page, 0, 0, error.GetType().Name)
+  END
+METHOD private async Task<HttpResponseMessage> SendAsync(int page, int pageSize, CancellationToken cancellationToken)
+  USING request = new HttpRequestMessage(HttpMethod.Get, $"api/records?page={page}&pageSize={pageSize}")
+  RETURN await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+THROWS ArgumentNullException new RecordsClient(null!)
+FACT Supplied_logger_receives_invalid_json_diagnostics
+  USING handler = new ScriptedHandler(Answers.JsonText("{"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET logger = new ListLogger<RecordsClient>()
+  LET result = await new RecordsClient(client, logger).GetPageAsync(1, 1, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+  EXPECT logger.Levels.Single() == LogLevel.Warning
+  EXPECT logger.Messages.Single().Contains("Invalid upstream JSON", StringComparison.Ordinal) == true
+FACT Invalid_pagination_is_rejected_before_sending
+  USING handler = new ScriptedHandler(Answers.Status(HttpStatusCode.BadRequest))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET subject = new RecordsClient(client)
+  EXPECT ArgumentOutOfRangeException FROM await subject.GetPageAsync(-1, 1, CancellationToken.None)
+  EXPECT ArgumentOutOfRangeException FROM await subject.GetPageAsync(0, 1, CancellationToken.None)
+  EXPECT ArgumentOutOfRangeException FROM await subject.GetPageAsync(1, PageRules.MinPageSize - 1, CancellationToken.None)
+  EXPECT ArgumentOutOfRangeException FROM await subject.GetPageAsync(1, PageRules.MaxPageSize + 1, CancellationToken.None)
+  EXPECT handler.Used == 0
+FACT Pagination_boundary_values_are_sent
+  USING handler = new ScriptedHandler(Answers.Json(Sample.Page(1, PageRules.MinPageSize, 0, 0)), Answers.Json(Sample.Page(2, PageRules.MaxPageSize, 0, 0)))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET subject = new RecordsClient(client)
+  EXPECT await subject.GetPageAsync(1, PageRules.MinPageSize, CancellationToken.None) is PageLoaded
+  EXPECT await subject.GetPageAsync(2, PageRules.MaxPageSize, CancellationToken.None) is PageLoaded
+  EXPECT handler.Requests.First().RequestUri!.PathAndQuery == $"/api/records?page=1&pageSize={PageRules.MinPageSize}"
+  EXPECT handler.Requests.Last().RequestUri!.PathAndQuery == $"/api/records?page=2&pageSize={PageRules.MaxPageSize}"
+FACT The_page_number_has_no_upper_limit_below_int_max_value
+  USING handler = new ScriptedHandler(Answers.Json(Sample.Page(int.MaxValue, 1, 0, 0)))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET subject = new RecordsClient(client)
+  EXPECT await subject.GetPageAsync(int.MaxValue, 1, CancellationToken.None) is PageLoaded
+  EXPECT handler.Requests.Single().RequestUri!.PathAndQuery == $"/api/records?page={int.MaxValue}&pageSize=1"
+FACT A_page_is_requested_with_the_key_and_read
+  USING handler = new ScriptedHandler(Answers.Json(Sample.Page(2, 2, 2, 3, Sample.Valid(3))))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(2, 2, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single() == Sample.Valid(3)
+  EXPECT handler.Requests.Single().RequestUri!.PathAndQuery == "/api/records?page=2&pageSize=2"
+  EXPECT handler.Requests.Single().Headers.GetValues(Clients.Header).Single() == UpstreamClientChecks.Key
+FACT A_camelCase_page_with_numbers_unquoted_is_read_as_sent
+  LET body = """{"page":1,"pageSize":1,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.595,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 1, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single() == new SourceRecord(7, "Bolt", "Tools", 3.595m, 2, "2026-10-15T14:30:00Z")
+  EXPECT ((PageLoaded)result).Page.Records!.Single()!.Price!.Value.Scale == 3
+FACT A_fractional_second_utc_timestamp_and_zero_price_are_read_as_sent
+  LET body = """{"page":1,"pageSize":1,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":0,"quantity":2,"lastUpdated":"2026-10-15T14:30:00.1234567Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 1, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single() == new SourceRecord(7, "Bolt", "Tools", 0m, 2, "2026-10-15T14:30:00.1234567Z")
+FACT An_explicit_utc_offset_and_six_decimal_price_are_read_as_sent
+  LET body = """{"page":1,"pageSize":1,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":2.123456,"quantity":2,"lastUpdated":"2026-10-15T14:30:00+00:00"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 1, CancellationToken.None)
+  LET record = ((PageLoaded)result).Page.Records!.Single()!
+  EXPECT record == new SourceRecord(7, "Bolt", "Tools", 2.123456m, 2, "2026-10-15T14:30:00+00:00")
+  EXPECT record.Price!.Value.Scale == 6
+FACT Numeric_read_boundaries_preserve_int_and_decimal_values
+  FOREACH value in new[] { (int.MinValue, decimal.MinValue), (int.MaxValue, decimal.MaxValue) }
+    LET body = $"{{\"page\":{value.Item1},\"pageSize\":{value.Item1},\"totalPages\":{value.Item1},\"totalRecords\":{value.Item1},\"records\":[{{\"id\":{value.Item1},\"name\":\"Bolt\",\"category\":\"Tools\",\"price\":{value.Item2.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"quantity\":{value.Item1},\"lastUpdated\":\"2026-10-15T14:30:00Z\"}}]}}"
+    USING handler = new ScriptedHandler(Answers.JsonText(body))
+    USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+    LET result = await new RecordsClient(client).GetPageAsync(1, 1, CancellationToken.None)
+    LET page = ((PageLoaded)result).Page
+    EXPECT page.Page == value.Item1
+    EXPECT page.PageSize == value.Item1
+    EXPECT page.TotalPages == value.Item1
+    EXPECT page.TotalRecords == value.Item1
+    EXPECT page.Records!.Single()!.Id == value.Item1
+    EXPECT page.Records!.Single()!.Quantity == value.Item1
+    EXPECT page.Records!.Single()!.Price == value.Item2
+  END
+FACT Numeric_read_values_outside_int_and_decimal_ranges_are_bad_bodies
+  FOREACH field in new[] { "page", "pageSize", "totalPages", "totalRecords", "id", "quantity", "price" }
+    FOREACH value in field == "price" ? new[] { "-79228162514264337593543950336", "79228162514264337593543950336" } : new[] { "-2147483649", "2147483648" }
+      LET body = "{\"page\":1,\"pageSize\":1,\"totalPages\":1,\"totalRecords\":1,\"records\":[{\"id\":1,\"name\":\"Bolt\",\"category\":\"Tools\",\"price\":1,\"quantity\":1,\"lastUpdated\":\"2026-10-15T14:30:00Z\"}]}".Replace($"\"{field}\":1", $"\"{field}\":{value}", StringComparison.Ordinal)
+      USING handler = new ScriptedHandler(Answers.JsonText(body))
+      USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+      EXPECT await new RecordsClient(client).GetPageAsync(1, 1, CancellationToken.None) == new CollectFailed(Problem.BadBody, 1, 0, 200)
+    END
+  END
+FACT A_success_other_than_200_is_an_upstream_status
+  USING handler = new ScriptedHandler(Answers.Status(HttpStatusCode.NoContent))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.UpstreamStatus, 1, 0, 204)
+FACT The_real_primary_handler_does_not_follow_redirects
+  LET services = new ServiceCollection()
+  DO services.AddSingleton(Microsoft.Extensions.Options.Options.Create(UpstreamClientChecks.Options(100, 3000, 1000)))
+  DO UpstreamClientServices.AddUpstreamClient<IRecordPageSource, RecordsClient>(services)
+  USING provider = services.BuildServiceProvider()
+  LET factory = provider.GetRequiredService<IHttpMessageHandlerFactory>()
+  USING pipeline = factory.CreateHandler(nameof(IRecordPageSource))
+  EXPECT Wire.PrimaryOf(pipeline).AllowAutoRedirect == false
+FACT A_redirect_is_not_followed
+  USING handler = new ScriptedHandler(Answers.Status(HttpStatusCode.Found))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.UpstreamStatus, 1, 0, 302)
+FACT Missing_totals_are_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_missing_total_records_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"totalPages\":0,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_missing_total_pages_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"totalRecords\":0,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_total_records_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"totalPages\":0,\"totalRecords\":null,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_total_pages_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"totalPages\":null,\"totalRecords\":0,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_missing_page_member_is_a_bad_body
+  LET body = """{"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_page_member_is_a_bad_body
+  LET body = """{"page":null,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_missing_pageSize_member_is_a_bad_body
+  LET body = """{"page":1,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_pageSize_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":null,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_missing_records_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_records_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":null}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 0)
+FACT A_null_record_is_invalid
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[null]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.InvalidRecord, 1, 0, 0)
+FACT A_missing_id_record_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"name":"Bolt","category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_id_record_member_is_loaded
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":null,"name":"Bolt","category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single()!.Id == null
+FACT A_missing_name_record_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_name_record_member_is_loaded
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":null,"category":"Tools","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single()!.Name == null
+FACT A_missing_category_record_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_category_record_member_is_loaded
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":null,"price":3.5,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single()!.Category == null
+FACT A_missing_price_record_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_price_record_member_is_loaded
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":null,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single()!.Price == null
+FACT A_missing_quantity_record_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_quantity_record_member_is_loaded
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"quantity":null,"lastUpdated":"2026-10-15T14:30:00Z"}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single()!.Quantity == null
+FACT A_missing_lastUpdated_record_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"quantity":2}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_null_lastUpdated_record_member_is_loaded
+  LET body = """{"page":1,"pageSize":2,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.5,"quantity":2,"lastUpdated":null}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT ((PageLoaded)result).Page.Records!.Single()!.LastUpdated == null
+FACT A_400_and_a_500_are_each_an_upstream_status_that_keeps_the_status
+  USING handler = new ScriptedHandler(Answers.Status(HttpStatusCode.BadRequest))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET refused = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT refused == new CollectFailed(Problem.UpstreamStatus, 1, 0, 400)
+  USING handler2 = new ScriptedHandler(Answers.Status(HttpStatusCode.InternalServerError), Answers.Status(HttpStatusCode.InternalServerError), Answers.Status(HttpStatusCode.InternalServerError))
+  USING client2 = UpstreamClientChecks.Client(handler2, header: Clients.Header)
+  LET broken = await new RecordsClient(client2).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT broken == new CollectFailed(Problem.UpstreamStatus, 1, 0, 500)
+FACT A_json_body_labelled_as_plain_text_is_checked_like_any_other
+  USING handler = new ScriptedHandler(BrokenAnswers.MediaType("{\"page\":1,\"pageSize\":2,\"totalPages\":0,\"totalRecords\":0,\"records\":[]}", "text/plain"), BrokenAnswers.MediaType("<html>oops</html>", "text/html"))
+  USING httpClient = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET client = new RecordsClient(httpClient)
+  EXPECT await client.GetPageAsync(1, 2, CancellationToken.None) is PageLoaded
+  EXPECT await client.GetPageAsync(1, 2, CancellationToken.None) == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT An_unknown_page_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":1,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.595,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z"}],"unexpected":true}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 1, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT An_unknown_record_member_is_a_bad_body
+  LET body = """{"page":1,"pageSize":1,"totalPages":1,"totalRecords":1,"records":[{"id":7,"name":"Bolt","category":"Tools","price":3.595,"quantity":2,"lastUpdated":"2026-10-15T14:30:00Z","unexpected":true}]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 1, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_number_sent_as_a_string_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"totalPages\":0,\"totalRecords\":\"0\",\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_PascalCase_property_name_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"Page\":1,\"pageSize\":2,\"totalPages\":0,\"totalRecords\":0,\"records\":[]} "))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_quoted_page_number_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":\"1\",\"pageSize\":2,\"totalPages\":0,\"totalRecords\":0,\"records\":[]} "))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_collector_over_the_real_client_rejects_totals_that_change
+  USING handler = new ScriptedHandler(Answers.Json(Sample.Page(1, 2, 2, 3, Sample.Valid(1), Sample.Valid(2))), Answers.Json(Sample.Page(2, 2, 2, 4, Sample.Valid(3))))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new InventoryCollector(new RecordsClient(client), new CollectorSettings(2, 100)).CollectAsync(CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.PageMismatch, 2, 0, 0)
+FACT A_transport_error_is_unreachable
+  USING handler = new ScriptedHandler(Answers.Fail(), Answers.Fail(), Answers.Fail())
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET failed = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT failed == new CollectFailed(Problem.UpstreamUnreachable, 1, 0, 0, "HttpRequestException")
+  USING handler2 = new ScriptedHandler(UpstreamAnswers.CutOff(), UpstreamAnswers.CutOff(), UpstreamAnswers.CutOff())
+  USING client2 = UpstreamClientChecks.Client(handler2, header: Clients.Header)
+  LET cut = await new RecordsClient(client2).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT cut == new CollectFailed(Problem.UpstreamUnreachable, 1, 0, 0, "HttpRequestException")
+FACT A_single_failure_below_minimum_throughput_keeps_the_circuit_closed
+  USING handler = new ScriptedHandler(Answers.Fail(), Answers.Json(Sample.Page(1, 2, 0, 0)), Answers.Json(Sample.Page(1, 2, 0, 0)))
+  USING httpClient = UpstreamClientChecks.Client(handler, circuitMinimumThroughput: 2, header: Clients.Header)
+  LET client = new RecordsClient(httpClient)
+  LET first = await client.GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT first is PageLoaded
+  EXPECT handler.Used == 2
+  LET next = await client.GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT next is PageLoaded
+  EXPECT handler.Used == 3
+FACT The_call_that_opens_the_circuit_is_unreachable
+  USING handler = new ScriptedHandler(Answers.Fail(), Answers.Fail())
+  USING httpClient = UpstreamClientChecks.Client(handler, circuitMinimumThroughput: 2, header: Clients.Header)
+  LET client = new RecordsClient(httpClient)
+  LET opening = await client.GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT opening is CollectFailed { Problem: Problem.UpstreamUnreachable }
+  EXPECT handler.Used == 2
+FACT A_open_circuit_is_unreachable
+  USING handler = new ScriptedHandler(Answers.Fail(), Answers.Fail())
+  USING httpClient = UpstreamClientChecks.Client(handler, circuitMinimumThroughput: 2, header: Clients.Header)
+  LET client = new RecordsClient(httpClient)
+  LET opening = await client.GetPageAsync(1, 2, CancellationToken.None)
+  LET next = await client.GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT next == new CollectFailed(Problem.UpstreamUnreachable, 1, 0, 0, "BrokenCircuitException")
+  EXPECT handler.Used == 2
+FACT A_body_that_is_not_json_is_a_bad_body_and_is_not_retried
+  USING handler = new ScriptedHandler(Answers.JsonText("<html>oops</html>"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_malformed_200_body_is_attempted_once
+  USING handler = new ScriptedHandler(Answers.JsonText("<html>oops</html>"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+  EXPECT handler.Used == 1
+FACT A_body_in_an_unknown_charset_is_a_bad_body
+  USING handler = new ScriptedHandler(BrokenAnswers.Charset("{}", "unknown-encoding"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_valid_page_in_an_unknown_charset_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":0,"totalRecords":0,"records":[]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body), BrokenAnswers.Charset(body, "unknown-encoding"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET subject = new RecordsClient(client)
+  EXPECT await subject.GetPageAsync(1, 2, CancellationToken.None) is PageLoaded
+  EXPECT await subject.GetPageAsync(1, 2, CancellationToken.None) == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_body_in_a_disabled_charset_is_a_bad_body
+  USING handler = new ScriptedHandler(BrokenAnswers.Charset("{}", "utf-7"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_valid_page_in_a_disabled_charset_is_a_bad_body
+  LET body = """{"page":1,"pageSize":2,"totalPages":0,"totalRecords":0,"records":[]}"""
+  USING handler = new ScriptedHandler(Answers.JsonText(body), BrokenAnswers.Charset(body, "utf-7"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET subject = new RecordsClient(client)
+  EXPECT await subject.GetPageAsync(1, 2, CancellationToken.None) is PageLoaded
+  EXPECT await subject.GetPageAsync(1, 2, CancellationToken.None) == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_field_sent_twice_in_different_case_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"totalPages\":2,\"totalRecords\":3,\"TOTALPAGES\":1,\"TOTALRECORDS\":1,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_field_sent_twice_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":1,\"pageSize\":2,\"totalPages\":0,\"totalPages\":0,\"totalRecords\":0,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_request_over_the_concurrency_limit_is_saturated
+  LET gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously)
+  LET entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+  USING response = await Answers.Json(Sample.Page(1, 2, 0, 0))(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10))
+  LET Func<CancellationToken, Task<HttpResponseMessage>> answer = token =>
+    DO entered.TrySetResult()
+    RETURN gate.Task.WaitAsync(TimeSpan.FromSeconds(10), token)
+  END
+  USING handler = new ScriptedHandler(answer)
+  USING httpClient = UpstreamClientChecks.Client(handler, concurrencyLimit: 1, header: Clients.Header, timeProvider: new Microsoft.Extensions.Time.Testing.FakeTimeProvider())
+  LET client = new RecordsClient(httpClient)
+  LET first = client.GetPageAsync(1, 2, CancellationToken.None)
+  AWAIT entered.Task.WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT handler.Used == 1
+  LET second = await client.GetPageAsync(1, 2, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10))
+  EXPECT second == new CollectFailed(Problem.Saturated, 1, 0, 0, "RateLimiterRejectedException")
+  DO gate.SetResult(response)
+  EXPECT await first.WaitAsync(TimeSpan.FromSeconds(10)) is PageLoaded
+FACT A_json_null_body_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("null"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT A_field_of_the_wrong_type_is_a_bad_body
+  USING handler = new ScriptedHandler(Answers.JsonText("{\"page\":\"one\",\"pageSize\":2,\"totalPages\":0,\"totalRecords\":0,\"records\":[]}"))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET result = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT result == new CollectFailed(Problem.BadBody, 1, 0, 200)
+FACT The_callers_cancellation_passes_through
+  USING handler = new ScriptedHandler(Answers.Json(Sample.Page(1, 2, 0, 0)))
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  EXPECT TaskCanceledException FROM await new RecordsClient(client).GetPageAsync(1, 2, new CancellationToken(true))
+FACT A_timeout_or_a_cancellation_the_caller_did_not_ask_for_is_a_timeout
+  USING handler = new ScriptedHandler(Answers.Hang(), Answers.Hang(), Answers.Hang())
+  USING client = UpstreamClientChecks.Client(handler, header: Clients.Header)
+  LET hung = await new RecordsClient(client).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT hung == new CollectFailed(Problem.UpstreamTimeout, 1, 0, 0, "TimeoutRejectedException")
+  USING handler2 = new ScriptedHandler(token => Task.FromException<HttpResponseMessage>(new TaskCanceledException()))
+  USING client2 = UpstreamClientChecks.Client(handler2, header: Clients.Header)
+  LET cancelled = await new RecordsClient(client2).GetPageAsync(1, 2, CancellationToken.None)
+  EXPECT cancelled == new CollectFailed(Problem.UpstreamTimeout, 1, 0, 0, "TaskCanceledException")
+LIMITS page await new RecordsClient(UpstreamClientChecks.Client(new ScriptedHandler(Answers.Status(HttpStatusCode.BadRequest)), header: Clients.Header)).GetPageAsync(_, 1, CancellationToken.None)
+LIMITS pageSize await new RecordsClient(UpstreamClientChecks.Client(new ScriptedHandler(Answers.Status(HttpStatusCode.BadRequest)), header: Clients.Header)).GetPageAsync(1, _, CancellationToken.None)
